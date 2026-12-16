@@ -1,0 +1,480 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { randomUUID } from "node:crypto";
+import {
+  configure,
+  historicalFloor,
+  shift,
+  limitation,
+  type Evidence,
+} from "../insights/metrics";
+import {
+  config,
+  monitor,
+  processJobs,
+  schedule,
+  type Provider,
+} from "../insights/service";
+import { correlate, detect, order, type Finding } from "../insights/engine";
+import { reason } from "../insights/reasoning";
+import type { Store } from "../insights/db";
+const c = config.parse({ debounce: 0, model: "test", dailyTokens: 500000 });
+const at = (h: number) => new Date(Date.UTC(2026, 11, 15, h - 8)).toISOString();
+const day = "2026-12-14";
+function sample(key: string, now: number, base: number): Evidence {
+  const metric = configure().find(
+    (m) => m.key === key && m.scope === "Organization",
+  )!;
+  const point = (end: string, value: number) => ({
+    start: shift(end, 1 - metric.days),
+    end,
+    value,
+    n: 150,
+    last: end,
+  });
+  return {
+    metric,
+    now: point(day, now),
+    base: point(shift(day, -metric.days), base),
+    trend: [],
+  };
+}
+const provider: Provider = async (messages) => {
+  const data = JSON.parse(messages[1].content);
+  return {
+    input: 300,
+    outputTokens: 50,
+    output: {
+      schema_version: "1.0",
+      findings: data.events.map(
+        (e: { id: string; primary: { id: string } }) => ({
+          event_id: e.id,
+          evidence_ids: [e.primary.id],
+          action: "verify",
+          impact: "planning",
+          owner: "Operations",
+          objective: "reliability",
+          interpretation: "information",
+        }),
+      ),
+    },
+  };
+};
+async function isolated() {
+  const db = new PGlite();
+  await db.exec(readFileSync("database/ai-insights.sql", "utf8"));
+  return { db: db as unknown as Store, close: () => db.close() };
+}
+test("priority scenario persists evidence, preserves other issues and avoids stable calls", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const evidence = [sample("attendance", 85, 97)];
+  let calls = 0;
+  async function cycle(h: number) {
+    const now = at(h);
+    await monitor(db, c, now, async () => ({ evidence, warnings: [] }), true);
+    const result = await processJobs(db, c, now, async (...args) => {
+      calls++;
+      return provider(...args);
+    });
+    assert.ok(!result || !("failure" in result), JSON.stringify(result));
+    return (
+      await db.query<{ body: Finding[] }>(
+        "select body from ctnp_ai.briefings order by published desc limit 1",
+      )
+    ).rows[0]?.body;
+  }
+  assert.equal((await cycle(8))[0].issue, "attendance/Organization");
+  evidence.push(sample("completion", 95, 75));
+  const ten = await cycle(10);
+  assert.equal(ten.length, 2);
+  assert.ok(ten.some((f) => f.favorable));
+  evidence.push(sample("qa", 78, 99));
+  const noon = await cycle(12);
+  assert.equal(noon[0].issue, "qa/Organization");
+  assert.equal(noon.length, 3);
+  evidence[0] = sample("attendance", 97, 97);
+  const afternoon = await cycle(14);
+  assert.equal(
+    afternoon.find((f) => f.issue.startsWith("attendance"))?.state,
+    "RESOLVED",
+  );
+  assert.deepEqual(await cycle(16), afternoon);
+  assert.equal(calls, 4);
+  evidence[0] = sample("attendance", 80, 97);
+  assert.equal(
+    (await cycle(18)).find((f) => f.issue.startsWith("attendance"))?.state,
+    "ACTIVE",
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select * from ctnp_ai.history where issue='attendance/Organization'",
+      )
+    ).rows.length,
+    3,
+  );
+});
+test("reject stale, duplicate, incomplete, invalid, insufficient or mismatched evidence", () => {
+  for (const patch of [
+    { last: "2025-10-10" },
+    { value: null },
+    { value: 110 },
+    { n: 2 },
+    { problem: "duplicate" },
+    { start: "2026-12-13" },
+  ]) {
+    const e = sample("qa", 75, 98);
+    Object.assign(e.now, patch);
+    assert.ok(limitation(e));
+    assert.equal(detect(e, undefined, at(8)), null);
+  }
+  const e = sample("qa", 75, 98);
+  e.base.value = null;
+  assert.equal(detect(e, undefined, at(8)), null);
+});
+test("trends, targets, cross-system changes, neutral stable data and positive leadership", () => {
+  const e = sample("attendance", 94, 96);
+  e.trend = Array.from({ length: 7 }, (_, i) => {
+    const date = shift(day, i - 6);
+    return { n: 40, start: date, end: date, last: date, value: 97 - i };
+  });
+  assert.equal(detect(e, undefined, at(8))?.reason, "Sustained trend");
+  assert.equal(detect(sample("qa", 96, 96), undefined, at(8)), null);
+  const q = sample("qa", 89, 91);
+  q.metric.target = 90;
+  assert.equal(detect(q, undefined, at(8))?.reason, "Target breach");
+  const events = [
+    sample("traffic1", 19, 12),
+    sample("attrition", 9, 5),
+    sample("completion", 95, 40),
+  ].map((r) => detect(r, undefined, at(8))!);
+  correlate(events, at(8));
+  assert.ok(events.every((s) => s.related.length));
+  assert.equal(order(events as Finding[], [], at(8))[0].favorable, true);
+});
+test("invalid model responses and unverified claims fail closed", async () => {
+  const ctx = {
+    id: randomUUID(),
+    signal: detect(sample("qa", 70, 98), undefined, at(8))!,
+    peers: [],
+    history: [],
+  };
+  for (const output of [
+    "not json",
+    {},
+    {
+      schema_version: "1.0",
+      findings: [{ event_id: ctx.id, title: "98% caused by staff" }],
+    },
+    { tool: "sql", event_id: ctx.id },
+  ])
+    await assert.rejects(reason([ctx], async () => output, at(8)));
+});
+test("concurrent monitoring, recovery after restart, bounded provider retries, manual throttle", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const read = async () => ({ evidence: [sample("qa", 70, 98)], warnings: [] });
+  const runs = await Promise.all([
+    monitor(db, c, at(8), read),
+    monitor(db, c, at(8), read),
+  ]);
+  assert.equal(runs.filter(Boolean).length, 1);
+  await monitor(db, c, at(9), read);
+  assert.equal((await db.query("select * from ctnp_ai.jobs")).rows.length, 1);
+  await db.query(
+    "update ctnp_ai.jobs set state='processing',expires=$1,attempts=1",
+    [at(8)],
+  );
+  for (const h of [10, 11, 12])
+    await processJobs(db, c, at(h), async () => {
+      throw Error();
+    });
+  assert.deepEqual(
+    (await db.query("select state,attempts from ctnp_ai.jobs")).rows,
+    [{ state: "failed", attempts: 3 }],
+  );
+  assert.equal(
+    (await db.query("select * from ctnp_ai.insights")).rows.length,
+    0,
+  );
+  for (const allowed of [true, false])
+    assert.equal(
+      (await db.query("select ctnp_ai.request_review($1) ok", ["a".repeat(64)]))
+        .rows[0].ok,
+      allowed,
+    );
+});
+test("deterministic local schedules", () => {
+  assert.ok(schedule(at(8), at(7), c).includes("daily"));
+  assert.deepEqual(schedule(at(9), at(8), c), ["monitor", "hourly"]);
+});
+
+import { serve } from "../insights/api";
+import { measure, type Input } from "../insights/sources";
+import { retrieve } from "../insights/reasoning";
+test("all analytical interfaces deny unauthenticated requests before storage access", async () => {
+  for (const route of [
+    "",
+    "status",
+    "briefing",
+    "reanalyze",
+    randomUUID() + "/history",
+    randomUUID() + "/evidence",
+  ]) {
+    const response = await serve(
+      new Request("https://example.test/api/ai-insights/" + route, {
+        method: route === "reanalyze" ? "POST" : "GET",
+      }),
+      route.split("/"),
+      async () => null,
+      () => {
+        throw Error();
+      },
+    );
+    assert.equal(response.status, 401);
+  }
+  assert.equal(
+    (
+      await serve(
+        new Request("https://example.test", { method: "POST" }),
+        ["reanalyze"],
+        async () => "a".repeat(64),
+        () => ({}) as Store,
+      )
+    ).status,
+    403,
+  );
+});
+test("critical override, cooldown, API history, stable polling, no-cost budget cutoff", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const metric = sample("qa", 92, 98);
+  metric.metric.critical = 80;
+  const read = async () => ({ evidence: [metric], warnings: [] });
+  const now = at(8);
+  const get = (path: string) =>
+    serve(
+      new Request("https://example.test/" + path),
+      path.split("/"),
+      async () => "a".repeat(64),
+      () => db,
+    );
+  await monitor(db, c, now, read);
+  await processJobs(db, c, now, provider);
+  const first = await (await get("briefing")).json();
+  assert.equal(first.top[0].evidence.now.value, 92);
+  assert.deepEqual(await (await get("briefing")).json(), first);
+  metric.now.value = 90;
+  const later = (n: number) =>
+    new Date(Date.parse(now) + n * 60000).toISOString();
+  await monitor(db, c, later(1), read, true);
+  assert.equal(await processJobs(db, c, later(1), provider), undefined);
+  metric.now.value = 77;
+  await monitor(db, c, later(2), read, true);
+  await processJobs(db, c, later(2), provider);
+  const newest = await (await get("briefing")).json();
+  assert.equal(newest.top[0].critical, true);
+  assert.equal(newest.top[0].state, "WORSENING");
+  assert.equal(
+    (await (await get(first.top[0].id + "/history")).json()).length,
+    2,
+  );
+  assert.equal(
+    (await (await get(first.top[0].id + "/evidence")).json())[0].now.value,
+    92,
+  );
+  assert.equal((await get("status")).status, 200);
+  metric.now.value = 60;
+  await monitor(db, c, at(10), read, true);
+  const result = await processJobs(
+    db,
+    { ...c, dailyTokens: 0 },
+    at(10),
+    async () => assert.fail(),
+  );
+  assert.ok(result && "failure" in result && result.failure === "budget");
+  assert.equal(
+    (await (await get("briefing")).json()).top[0].id,
+    newest.top[0].id,
+  );
+});
+test("attendance calculations exclude partial shifts, approved leave and rest days, and reject duplicates", () => {
+  const input: Input = {
+    accounts: [],
+    assignments: [],
+    traffic: [],
+    qa: [],
+    events: [],
+    roster: [],
+    schedule: [],
+    batches: [],
+    sessions: [],
+    trainee: [],
+    tests: [],
+    enrollments: [],
+    faults: [],
+    attendance: ["RD", "VL", "SL", "P", "U", "L", "A"].map((status, i) => ({
+      status,
+      workforce_employee_id: i,
+      attendance_date: "2026-12-13",
+    })),
+  };
+  input.attendance.push({
+    status: "A",
+    workforce_employee_id: 1,
+    attendance_date: "2026-12-15",
+  });
+  const metric = sample("attendance", 90, 97).metric;
+  const calc = () =>
+    measure(input, [metric], "2026-12-15", "13:00", "Asia/Manila").evidence[0]
+      .now;
+  assert.equal(calc().value, 75);
+  assert.equal(calc().n, 4);
+  input.attendance.push(input.attendance[3]);
+  assert.ok(calc().problem);
+});
+test("one bounded context request, unauthorized scope rejection and malformed narrative", async () => {
+  const e = sample("qa", 80, 90),
+    id = randomUUID();
+  e.metric.scope = "BF";
+  const ctx = {
+    id,
+    signal: detect(e, undefined, at(8))!,
+    peers: [sample("qa", 79, 98)],
+    history: [],
+  };
+  assert.deepEqual(retrieve(ctx, "accounts"), []);
+  let calls = 0;
+  await assert.rejects(
+    reason(
+      [ctx],
+      async () => {
+        calls++;
+        return { tool: "history", event_id: id };
+      },
+      at(8),
+    ),
+  );
+  assert.equal(calls, 2);
+  await assert.rejects(
+    reason(
+      [ctx],
+      async (messages) => {
+        const output = (await provider(messages, "", 0)).output as {
+          findings: Record<string, string>[];
+        };
+        output.findings[0].action = "Reduce headcount by 42%";
+        return output;
+      },
+      at(8),
+    ),
+  );
+});
+
+test("private roles, read-only API and transactional source invalidations", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  await pg.exec(
+    "create role ctnp_ai_reader;create role ctnp_ai_worker;create table public.employees(id int)",
+  );
+  for (const script of ["ai-insights", "ai-access", "ai-events"])
+    await pg.exec(readFileSync("database/" + script + ".sql", "utf8"));
+  await pg.exec(
+    "insert into public.employees values(1); insert into public.employees values(2);set role ctnp_ai_worker",
+  );
+  assert.equal(
+    (await pg.query("select kind from ctnp_ai.wakeups")).rows.length,
+    1,
+  );
+  await pg.exec("reset role;set role ctnp_ai_reader");
+  await pg.query("select * from ctnp_ai.insights");
+  await assert.rejects(pg.query("select * from ctnp_ai.snapshots"));
+  await assert.rejects(pg.query("delete from ctnp_ai.insights"));
+  await pg.exec("reset role");
+  await pg.exec(readFileSync("database/ai-pause.sql", "utf8"));
+  await pg.exec("set role ctnp_ai_reader");
+  await assert.rejects(pg.query("select * from ctnp_ai.insights"));
+});
+
+test("noise floor only adapts with nine sufficient historical weeks", () => {
+  const e = sample("qa", 92, 96);
+  const history = Array.from({ length: 9 }, (_, i) => ({
+    ...e.now,
+    value: 96 - 4 * i,
+    start: shift(e.now.start, -7 * (i + 1)),
+    end: shift(day, -7 * (i + 1)),
+    last: shift(day, -7 * (i + 1)),
+  }));
+  assert.equal(historicalFloor(e.metric, history), 8);
+  history[0].n = 1;
+  assert.equal(historicalFloor(e.metric, history), 3);
+});
+test("withdraw invalid evidence before analysis and allow verified recurrence on the same day", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const e = sample("qa", 80, 97);
+  const cycle = (hour: number, evidence: Evidence[]) =>
+    monitor(db, c, at(hour), async () => ({ evidence, warnings: [] }), true);
+  assert.equal((await cycle(8, [e]))?.created, 1);
+  assert.equal((await cycle(9, [e]))?.duplicates, 1);
+  await cycle(10, []);
+  assert.equal(await processJobs(db, c, at(10), provider), undefined);
+  assert.equal((await cycle(11, [e]))?.created, 1);
+  const result = await processJobs(db, c, at(11), provider);
+  assert.ok(result && "published" in result);
+  assert.equal(result.published, 1);
+});
+
+test("a queued review stays pending until the worker publishes the new finding", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const actor = async () => "b".repeat(64);
+  const post = await serve(
+    new Request("https://example.test/api/ai-insights/reanalyze", {
+      method: "POST",
+      headers: {
+        origin: process.env.APP_ORIGIN || "https://example.test",
+        "x-insights-review": "1",
+      },
+    }),
+    ["reanalyze"],
+    actor,
+    () => db,
+  );
+  assert.equal(post.status, 202);
+  const { requested } = await post.json();
+  const get = async () => {
+    const response = await serve(
+      new Request(
+        "https://example.test/api/ai-insights/briefing?review=" +
+          encodeURIComponent(requested),
+      ),
+      ["briefing"],
+      actor,
+      () => db,
+    );
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await get()).review, "waiting");
+  const now = new Date().toISOString();
+  const old = process.env.INSIGHTS_AI_ENABLED;
+  try {
+    process.env.INSIGHTS_AI_ENABLED = "true";
+    await monitor(db, c, now, async () => ({
+      evidence: [sample("qa", 76, 98)],
+      warnings: [],
+    }));
+  } finally {
+    if (old === undefined) delete process.env.INSIGHTS_AI_ENABLED;
+    else process.env.INSIGHTS_AI_ENABLED = old;
+  }
+  assert.equal((await get()).review, "waiting");
+  await processJobs(db, c, now, provider);
+  const done = await get();
+  assert.equal(done.review, "completed");
+  assert.equal(done.top[0].evidence.now.value, 76);
+});

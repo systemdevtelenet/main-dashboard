@@ -1,0 +1,37 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
+const web = spawn(process.execPath, [next, "dev", ...process.argv.slice(2)], {
+  stdio: "inherit",
+});
+
+// Let Next load its own environment. Match insights:local for the worker.
+let worker;
+if (process.platform === "linux" && existsSync(".env.local")) {
+  process.loadEnvFile(".env.local");
+  const env = process.env;
+  if (
+    env.NODE_ENV !== "production" &&
+    !env.INSIGHTS_DATABASE_URL &&
+    !env.INSIGHTS_READ_URL &&
+    env.SUPABASE_URL &&
+    env.SUPABASE_SERVICE_ROLE_KEY &&
+    env.INSIGHTS_LOCAL_MODEL?.trim()
+  ) {
+    worker = spawn(
+      process.execPath,
+      ["--import", "tsx", "insights/worker.ts", "--local", "--if-needed"],
+      { stdio: "inherit" },
+    );
+  }
+}
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => web.kill(signal));
+}
+web.once("exit", (code) => {
+  worker?.kill();
+  process.exitCode = code ?? 0;
+});
