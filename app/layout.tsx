@@ -3,8 +3,11 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: `${process.env.APP_NAME || "Northstar Admin"} | Overview`,
-  description: "A unified overview of workforce activity and connected systems.",
+  title: {
+    default: "Central Admin | Organization Overview",
+    template: "Central Admin | %s",
+  },
+  description: "Review workforce, operations, quality, and training across Telenet accounts.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

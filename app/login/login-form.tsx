@@ -2,7 +2,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Image from "next/image";
 import { signIn } from "../auth/actions";
-const TYPEWRITER_WORDS = ["Quality", "Performance", "Insights", "Coaching"];
+const TYPEWRITER_WORDS = ["workforce", "operations", "QA scores", "training"];
 
 export default function LoginForm({ enabled }: { enabled: boolean }) {
   const [message, setMessage] = useState("");
@@ -98,9 +98,9 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
         <div className="relative z-10 flex flex-1 flex-col justify-center px-[clamp(2rem,5vw,4rem)] py-12">
           <div className="max-w-2xl">
             <h1 className="text-[clamp(2.75rem,5vw,4.5rem)] font-semibold leading-[0.98] tracking-[-0.035em]">
-              Clearer
+              One view
               <br />
-              Consistent
+              of your
               <br />
               <span className="inline-block text-[#C8A54B]">
                 {reduceMotion ? TYPEWRITER_WORDS[0] : typewriterText}
@@ -111,8 +111,8 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
             </h1>
             <div className="my-8 h-px w-16 bg-[#C8A54B]" />
             <p className="max-w-lg text-[clamp(1rem,1.4vw,1.25rem)] leading-8 text-white/72">
-              Track workforce activity, quality scores, and retention across
-              your organization.
+              Compare attendance, attrition, QA scores, and training results
+              across accounts in one dashboard.
             </p>
           </div>
         </div>
@@ -121,21 +121,21 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
           <div className="mb-[clamp(2rem,5vh,3rem)] grid max-w-3xl grid-cols-3 gap-[clamp(1rem,2.5vw,2rem)]">
             <div className="border-l border-white/20 pl-4">
               <p className="mb-1 text-[10px] uppercase tracking-[0.22em] text-white/55">
-                Evaluate
+                Workforce
               </p>
-              <p className="text-sm font-medium">Clear standards</p>
+              <p className="text-sm font-medium">Staffing and retention</p>
             </div>
             <div className="border-l border-white/20 pl-4">
               <p className="mb-1 text-[10px] uppercase tracking-[0.22em] text-white/55">
-                Coach
+                Quality
               </p>
-              <p className="text-sm font-medium">Better performance</p>
+              <p className="text-sm font-medium">QA scores by account</p>
             </div>
             <div className="border-l border-[#C8A54B] pl-4">
               <p className="mb-1 text-[10px] uppercase tracking-[0.22em] text-[#C8A54B]">
-                Improve
+                Training
               </p>
-              <p className="text-sm font-medium">Continuous quality</p>
+              <p className="text-sm font-medium">Trainee progress</p>
             </div>
           </div>
 
@@ -151,7 +151,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
           <div className="mb-2 flex justify-center">
             <Image
               src="/telenet-logo.gif"
-              alt="Central Admin logo"
+              alt="Telenet"
               width={590}
               height={309}
               unoptimized
@@ -162,7 +162,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
 
           <div className="mb-4 min-h-14 text-center lg:hidden">
             <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-[#17283B]">
-              Clearer consistent
+              One view of your
               <br />
               <span className="inline-block text-[#C8A54B]">
                 {reduceMotion ? TYPEWRITER_WORDS[0] : typewriterText}
@@ -178,7 +178,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
               Welcome back
             </h2>
             <p className="mt-3 text-base text-[#6A7583]">
-              Sign in to your executive dashboard.
+              Sign in to Central Admin.
             </p>
           </div>
 
@@ -295,8 +295,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
               )}
               {!enabled && (
                 <p role="status" className="mt-3 text-sm text-[#8c531e]">
-                  Sign-in is unavailable until the dashboard is connected to
-                  Supabase.
+                  Sign-in is temporarily unavailable. Please contact your administrator.
                 </p>
               )}
             </div>
@@ -306,7 +305,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
                 type="button"
                 onClick={() =>
                   setMessage(
-                    "Please contact your administrator if you need your password reset.",
+                    "Contact your administrator for help signing in.",
                   )
                 }
                 className="font-medium text-[#244F78] transition hover:text-[#C8A54B]"

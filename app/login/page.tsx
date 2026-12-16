@@ -4,7 +4,7 @@ import { currentExecutive } from "../auth/access";
 
 import LoginForm from "./login-form";
 
-export const metadata = { title: "Central Admin | Sign In" };
+export const metadata = { title: "Sign In" };
 
 export const dynamic = "force-dynamic";
 
