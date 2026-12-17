@@ -32,10 +32,10 @@ function MetricComparison({ item }: { item: Evidence }) {
   return (
     <section className="metric-comparison">
       {/* Pair the metric name with its change in percentage points or native units. */}
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold leading-snug text-slate-800">{label}</h4>
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${tone}`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-semibold ${tone}`}
         >
           {delta ? (
             <>
@@ -59,7 +59,7 @@ function MetricComparison({ item }: { item: Evidence }) {
       <dl className="metric-bars">
         {[current, previous].map((value, i) => (
           <div key={i} className="contents">
-            <dt className="text-xs text-slate-600">
+            <dt className="text-sm text-slate-600">
               {i ? "Previous" : "Current"}
             </dt>
             <dd className="contents">
@@ -79,8 +79,8 @@ function MetricComparison({ item }: { item: Evidence }) {
               <span
                 className={
                   i
-                    ? "text-right text-xs font-medium text-slate-600"
-                    : "text-right text-xl font-semibold leading-none tracking-tight text-slate-950"
+                    ? "text-right text-sm font-medium text-slate-600"
+                    : "text-right text-2xl font-semibold leading-none tracking-tight text-slate-950"
                 }
               >
                 {value}
@@ -111,7 +111,7 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
       aria-label="Key metrics"
       className="insight-metrics rounded-2xl border border-indigo-100 p-4 tabular-nums sm:p-5"
     >
-      <h3 className="mb-4 flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-900">
+      <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900">
         <ChartNoAxesColumn
           size={18}
           className="text-indigo-600"
@@ -126,12 +126,12 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
       ) : (
         <section className="metric-comparison">
           <h4 className="mb-2 font-semibold text-slate-800">Sample size</h4>
-          <dl className="grid grid-cols-2 gap-3 text-xs">
+          <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3 text-sm">
             {[primary.now, primary.base].map((reading, i) => (
               <div key={i}>
                 <dt>{i ? "Previous" : "Current"}</dt>
                 <dd className="mt-1">
-                  <strong className="mr-1 text-base font-semibold text-slate-900">
+                  <strong className="mr-1 text-lg font-semibold text-slate-900">
                     {reading.n.toLocaleString("en-US")}
                   </strong>
                   {sampleUnit(primary)}

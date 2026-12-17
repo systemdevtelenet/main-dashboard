@@ -214,7 +214,7 @@ function FindingSummary({
   return (
     <div className="mt-2 space-y-3">
       {/* Show both windows and any shared intraday cutoff before the comparison. */}
-      <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500">
+      <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-slate-500">
         <CalendarDays size={14} aria-hidden="true" />
         <span>
           <span className="sr-only">Previous period </span>
@@ -278,7 +278,7 @@ function LeadAnswer({ lead }: { lead: Finding }) {
   return (
     <>
       {/* Keep the type, domain and scope visible while the headline appears. */}
-      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500">
+      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-slate-500">
         <strong
           className={
             lead.critical ||
@@ -300,7 +300,7 @@ function LeadAnswer({ lead }: { lead: Finding }) {
         </span>
         <span>{scope}</span>
       </div>
-      <h3 className="text-[clamp(1.3rem,1.7vw,1.7rem)] leading-tight font-semibold tracking-[-.035em] text-slate-950">
+      <h3 className="text-[clamp(1.5rem,2vw,2rem)] leading-tight font-semibold tracking-[-.035em] text-slate-950">
         <TypedText text={title} count={count} />
       </h3>
       {/* Reserve the summary's layout until the headline has finished typing. */}
@@ -319,7 +319,7 @@ function EvidenceLine({ item }: { item: Evidence }) {
   const { metric: m, now, base } = item;
   const unit = m.unit === "%" ? "%" : " " + m.unit;
   return (
-    <div className="text-sm leading-6">
+    <div className="text-base leading-6">
       <p>
         {metricName(item)} · {m.scope}{" "}
         <strong className="tabular-nums text-slate-900">
@@ -328,25 +328,25 @@ function EvidenceLine({ item }: { item: Evidence }) {
           {unit}
         </strong>
       </p>
-      <p className="text-xs text-slate-600">
+      <p className="text-sm text-slate-600">
         {period(base)} ({base.n} {sampleUnit(item)}) vs. {period(now)} ({now.n}{" "}
         {sampleUnit(item)}){now.through && " · Both through " + now.through}
       </p>
       {/* Expand the current reading into its supporting groups when available. */}
       {!!now.breakdown?.length && (
         <details>
-          <summary className="cursor-pointer text-xs">
+          <summary className="cursor-pointer text-sm">
             Supporting groups
           </summary>
           {now.breakdown.map((g) => (
-            <p key={g.label} className="text-xs">
+            <p key={g.label} className="text-sm">
               {g.label} · {g.value}
               {unit} (n={g.n})
             </p>
           ))}
         </details>
       )}
-      <p className="break-words text-xs text-slate-500">
+      <p className="break-words text-sm text-slate-500">
         {m.source} · {m.formula}
         {m.target != null && " · Target " + m.target + unit}
       </p>
@@ -361,14 +361,14 @@ export function FindingDetails({
   showSummary?: boolean;
 }) {
   return (
-    <div className="space-y-2 py-2 text-sm leading-6 text-slate-700">
+    <div className="space-y-2 py-2 text-base leading-6 text-slate-700">
       {/* The main card already shows the summary. Standalone details include it here. */}
       {showSummary && <FindingSummary item={f} />}
       <EvidenceLine item={f.evidence} />
       {/* Account contributions and related metrics have separate evidence lists. */}
       {!!f.contributors?.length && (
         <details>
-          <summary className="cursor-pointer text-xs font-medium">
+          <summary className="cursor-pointer text-sm font-medium">
             Account comparisons ·{" "}
             {f.contributors.map((p) => p.metric.scope).join(", ")}
           </summary>
@@ -383,7 +383,7 @@ export function FindingDetails({
       <p>
         <strong>Goal</strong> · {f.objective}.
       </p>
-      <p className="text-xs text-slate-500">
+      <p className="text-sm text-slate-500">
         {f.reason} ·{" "}
         {f.type !== "AI Observation" &&
           `${f.severity} severity · ${f.confidence} confidence · `}
@@ -394,7 +394,7 @@ export function FindingDetails({
             : "Next management review"}{" "}
         · {f.state.toLowerCase()} · {stamp(f.analyzed)} PHT
       </p>
-      <p className="text-xs">{f.limitation}</p>
+      <p className="text-sm">{f.limitation}</p>
     </div>
   );
 }
@@ -457,7 +457,7 @@ export default function LiveInsights({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <h2
             id="ai-insights-title"
-            className="flex items-center gap-2.5 text-[18px] font-semibold tracking-tight"
+            className="flex items-center gap-2.5 text-xl font-semibold tracking-tight"
           >
             <span className="insight-mark">
               <Sparkles
@@ -515,13 +515,13 @@ export default function LiveInsights({
       {!loading && notice && (
         <p
           role="status"
-          className="mt-2 w-fit rounded-lg border border-indigo-100 bg-white/90 px-3 py-2 text-xs text-slate-600"
+          className="mt-2 w-fit rounded-lg border border-indigo-100 bg-white/90 px-3 py-2 text-sm text-slate-600"
         >
           {notice}
         </p>
       )}
       {!loading && (
-        <div className="mt-5 text-sm leading-relaxed text-slate-600">
+        <div className="mt-5 text-base leading-relaxed text-slate-600">
           {/* The narrative and comparison panel share the same highest-ranked finding. */}
           <div className={lead ? "insight-layout" : undefined}>
             <div className="min-w-0">
@@ -531,7 +531,7 @@ export default function LiveInsights({
                   <LeadAnswer lead={lead} />
                 ) : (
                   <>
-                    <h3 className="mb-1.5 text-[clamp(1.2rem,1.6vw,1.45rem)] leading-tight font-semibold tracking-[-.035em] text-slate-900">
+                    <h3 className="mb-1.5 text-[clamp(1.375rem,1.8vw,1.75rem)] leading-tight font-semibold tracking-[-.035em] text-slate-900">
                       {error || !data?.checked
                         ? "No verified briefing is available yet."
                         : stable
@@ -556,7 +556,7 @@ export default function LiveInsights({
                   className="group mt-3"
                   open={lead.critical || undefined}
                 >
-                  <summary className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-semibold text-indigo-700">
+                  <summary className="inline-flex cursor-pointer items-center gap-1 text-[15px] font-semibold text-indigo-700">
                     <span className="group-open:hidden">View details</span>
                     <span className="hidden group-open:inline">
                       Hide details
@@ -566,14 +566,14 @@ export default function LiveInsights({
                   {coverage && (
                     <p
                       id="insight-warnings"
-                      className="mt-2 text-xs text-amber-800"
+                      className="mt-2 text-sm text-amber-800"
                     >
                       {coverage}
                     </p>
                   )}
                   <FindingDetails item={lead} showSummary={false} />
                   {data?.published && (
-                    <p className="text-xs">
+                    <p className="text-sm">
                       Briefing published · {stamp(data.published)} PHT ·
                       Independent of dashboard filters
                     </p>
@@ -591,7 +591,7 @@ export default function LiveInsights({
               key={item.issue}
               open={item.critical || undefined}
             >
-              <summary className="cursor-pointer text-sm font-medium text-slate-800">
+              <summary className="cursor-pointer text-base font-medium text-slate-800">
                 {item.type} · {item.title} · {item.evidence.now.start} –{" "}
                 {item.evidence.now.end}
               </summary>

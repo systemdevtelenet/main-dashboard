@@ -270,7 +270,7 @@
   background: #edecff;
   border: 1px solid #dddcfb;
   border-radius: 20px;
-  font-size: 11px;
+  font-size: 0.875rem;
   line-height: 1.25;
   font-weight: 600;
 }
@@ -299,6 +299,7 @@
 }
 /* Header actions and their pressed, keyboard focus and compact mobile states. */
 .insight-actions .control {
+  font-size: 0.875rem;
   height: 36px;
   border-radius: 10px;
   padding-inline: 13px;
@@ -315,7 +316,7 @@
   border-top: 1px solid #e8eaf3;
   padding-top: 13px;
   margin-top: 14px;
-  font-size: 12px;
+  font-size: 0.875rem;
   color: #5c6981;
 }
 .insight-footer time {
@@ -327,7 +328,6 @@
     padding: 0;
   }
   .insight-status {
-    font-size: 10px;
     padding: 3px 7px;
   }
   .insight-mark {

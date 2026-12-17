@@ -82,7 +82,7 @@ export default function TelenetAiLoader() {
         <circle cx="85" cy="120" r="70" fill="none" stroke="#255ff4" strokeWidth="20" strokeDasharray="40 400" strokeLinecap="round" />
         <circle cx="155" cy="120" r="70" fill="none" stroke="#f42582" strokeWidth="20" strokeDasharray="40 400" strokeLinecap="round" />
       </svg>
-      <span className="text-sm font-medium text-[#326b9f]">Analyzing<span className="motion-safe:animate-pulse">...</span></span>
+      <span className="text-base font-medium text-[#326b9f]">Analyzing<span className="motion-safe:animate-pulse">...</span></span>
     </div>
   );
 }
