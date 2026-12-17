@@ -1,0 +1,15 @@
+# Keep local credentials, caches, git history and test fixtures out of the build.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!next.config.ts
+!postcss.config.mjs
+!proxy.ts
+!app/
+!app/**
+!insights/
+!insights/**
+!public/
+!public/**
+**/.env*
