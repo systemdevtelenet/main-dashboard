@@ -83,6 +83,7 @@ export async function collect(
   db: SupabaseClient,
   today: string,
   full = false,
+  retainHistory = true,
 ): Promise<Input> {
   const exact = { count: "exact" as const },
     start = shift(today, -97),
@@ -117,7 +118,7 @@ export async function collect(
   await Promise.all(
     (Object.keys(tables) as Key[]).map(async (key) => {
       const [schema, table, cols, date] = tables[key];
-      const cached = cache.get(key);
+      const cached = retainHistory ? cache.get(key) : undefined;
       // Within the cache lifetime, replace the last eight calendar days to pick up recent corrections.
       const incremental =
         date && cached && !full && Date.now() - cached.at < 3600000;
@@ -142,14 +143,14 @@ export async function collect(
           new Set(rows.map((r) => r[cols.split(",")[0]])).size !== rows.length
         )
           throw Error();
-        if (date)
+        if (date && retainHistory)
           cache.set(key, { at: incremental ? cached.at : Date.now(), rows });
         input[key] = rows;
       } catch {
         // Record the failed source and discard its cache to force a fresh read next time.
         input[key] = [];
         faults.push(table + " unavailable or inconsistent");
-        cache.delete(key);
+        if (retainHistory) cache.delete(key);
       }
     }),
   );

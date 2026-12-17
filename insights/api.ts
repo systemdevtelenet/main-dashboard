@@ -6,6 +6,7 @@ import { z } from "zod";
 
 // The client tracks monitoring, analysis and publication separately because each can finish at a different time.
 export type Briefing = {
+  onDemand?: boolean;
   status: string;
   checked: string | null;
   analyzed: string | null;
@@ -35,6 +36,7 @@ export async function serve(
   path: string[],
   authenticate: () => Promise<string | null>,
   database: () => SQL | null,
+  analyze?: () => Promise<Briefing>,
 ) {
   try {
     // Reject unauthenticated reads and review requests before initializing the database.
@@ -42,11 +44,23 @@ export async function serve(
     if (!actor) return send({ error: "Unauthorized" }, 401);
     const db = database();
     const route = path.join("/");
-    // Allow a fresh installation to display an empty briefing before monitoring is configured.
+    // Manual review requires a same-origin POST and a dedicated request header.
+    if (request.method === "POST") {
+      if (route !== "reanalyze") return send({}, 404);
+      const origin = process.env.APP_ORIGIN || new URL(request.url).origin;
+      if (
+        request.headers.get("origin") !== origin ||
+        request.headers.get("x-insights-review") !== "1"
+      )
+        return send({}, 403);
+    }
+    // Reading availability must never start a model request.
     if (!db) {
+      if (analyze && request.method === "POST") return send(await analyze());
       if (request.method === "GET" && (route === "briefing" || route === "")) {
         return send({
-          status: "Monitoring not configured",
+          onDemand: analyze ? true : undefined,
+          status: analyze ? "Ready to analyze" : "Monitoring not configured",
           checked: null,
           analyzed: null,
           published: null,
@@ -59,15 +73,7 @@ export async function serve(
       }
       return send({ error: "unconfigured" }, 503);
     }
-    // Manual review requires a same-origin POST and a dedicated request header.
     if (request.method === "POST") {
-      if (route !== "reanalyze") return send({}, 404);
-      const origin = process.env.APP_ORIGIN || new URL(request.url).origin;
-      if (
-        request.headers.get("origin") !== origin ||
-        request.headers.get("x-insights-review") !== "1"
-      )
-        return send({}, 403);
       const { ok, requested } = (
         await db.query(
           "select ctnp_ai.request_review($1) ok, now() requested",

@@ -42,6 +42,7 @@ export function useBriefing() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
+  const onDemand = !!data?.onDemand;
   const [requested, setRequested] = useState("");
   // Poll more frequently while the first analysis is pending and there is no briefing to show.
   const awaitingAnalysis =
@@ -63,7 +64,7 @@ export function useBriefing() {
       const res = await fetch("/api/ai-insights/reanalyze", {
         method: "POST",
         headers: { "X-Insights-Review": "1" },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(onDemand ? 115000 : 12000),
       });
       if (res.status === 401 || res.status === 403) {
         window.location.replace("/login");
@@ -75,10 +76,23 @@ export function useBriefing() {
       }
       if (!res.ok) throw Error();
       const result = await res.json();
+      if (result.onDemand) {
+        if (data?.checked && result.checked === data.checked)
+          setNotice(
+            "Showing the latest analysis. Reviews are reused for up to five minutes.",
+          );
+        setData(result);
+        setError("");
+        return;
+      }
       if (!result.accepted || !result.requested) throw Error();
       setRequested(result.requested);
     } catch {
-      setNotice("Unable to request a review. Please try again.");
+      setNotice(
+        onDemand
+          ? "Analysis could not finish. Please try again in a moment."
+          : "Unable to request a review. Please try again.",
+      );
     } finally {
       setSending(false);
     }
@@ -86,6 +100,7 @@ export function useBriefing() {
 
   // Each polling cycle owns its requests so a late response cannot replace a newer review.
   useEffect(() => {
+    if (onDemand) return;
     let busy = false;
     const controller = new AbortController();
     async function load() {
@@ -153,7 +168,7 @@ export function useBriefing() {
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("online", load);
     };
-  }, [requested, awaitingAnalysis]);
+  }, [requested, awaitingAnalysis, onDemand]);
   // A manual refresh hides the previous answer for both the submission and worker phases.
   const loading =
     sending || !!requested || (!error && (!data || awaitingAnalysis));
@@ -431,6 +446,7 @@ export default function LiveInsights({
   onDiscuss?: () => void;
 }) {
   const { data, error, notice, review, loading } = feed;
+  const ready = data?.onDemand && !data.checked;
   const [lead, ...others] = data?.top ?? [];
   // Leave findings already featured in the briefing out of the additional list.
   const extra =
@@ -476,21 +492,27 @@ export default function LiveInsights({
         <div className="insight-actions flex shrink-0 gap-2">
           <button
             className="control compact disabled:cursor-not-allowed disabled:opacity-65"
-            aria-label="Refresh AI insights"
-            title="Refresh AI insights"
+            aria-label={ready ? "Analyze dashboard" : "Refresh AI insights"}
+            title={ready ? "Analyze dashboard" : "Refresh AI insights"}
             disabled={
-              !data?.checked ||
+              (!data?.checked && !ready) ||
               !!error ||
               loading ||
               status === "Monitoring delayed"
             }
             onClick={review}
           >
-            <RefreshCw
-              size={15}
-              className={loading ? "motion-safe:animate-spin" : ""}
-            />
-            <span className="max-sm:sr-only">Refresh</span>
+            {ready ? (
+              <Sparkles size={15} />
+            ) : (
+              <RefreshCw
+                size={15}
+                className={loading ? "motion-safe:animate-spin" : ""}
+              />
+            )}
+            <span className="max-sm:sr-only">
+              {ready ? "Analyze" : "Refresh"}
+            </span>
           </button>
           {onDiscuss && (
             <button
@@ -529,6 +551,14 @@ export default function LiveInsights({
               <div className="insight-copy" key={lead?.id ?? status}>
                 {lead ? (
                   <LeadAnswer lead={lead} />
+                ) : data?.onDemand ? (
+                  <p>
+                    {ready
+                      ? "Select Analyze to compare recent dashboard metrics and get a recommended next step."
+                      : data.eligible
+                        ? "No findings could be verified for these periods."
+                        : "There is not enough comparable data for an analysis yet."}
+                  </p>
                 ) : (
                   <>
                     <h3 className="mb-1.5 text-[clamp(1.375rem,1.8vw,1.75rem)] leading-tight font-semibold tracking-[-.035em] text-slate-900">

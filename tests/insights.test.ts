@@ -569,3 +569,70 @@ test("Groq selects a routine observation once per comparable dataset without cre
   );
   assert.equal((await latest())[0].issue, "qa/Organization");
 });
+
+import { analyzeSample, reuseReview } from "../insights/on-demand";
+
+test("on-demand reviews require executive authorization and same-origin POST, and reuse a verified answer", async () => {
+  let calls = 0;
+  const analyze = reuseReview(() =>
+    analyzeSample(
+      { evidence: [sample("qa", 98.05, 98.17)], warnings: [] },
+      at(8),
+      async (messages) => {
+        calls++;
+        assert.equal(JSON.parse(messages[1].content).comparisons.length, 1);
+        return { primary: "qa/Organization", context: null, action: "quality" };
+      },
+    ),
+  );
+  const request = (
+    method: string,
+    origin = "https://dashboard.test",
+    actor: string | null = "exec",
+    marker = "1",
+  ) =>
+    serve(
+      new Request("https://dashboard.test/api/ai-insights", {
+        method,
+        headers: { origin, "x-insights-review": marker },
+      }),
+      [method === "GET" ? "briefing" : "reanalyze"],
+      async () => actor,
+      () => null,
+      analyze,
+    );
+  assert.equal((await (await request("GET")).json()).onDemand, true);
+  assert.equal((await request("POST", undefined, null)).status, 401);
+  assert.equal((await request("POST", "https://external.test")).status, 403);
+  assert.equal((await request("POST", undefined, "exec", "")).status, 403);
+  assert.equal(calls, 0);
+  const results = await Promise.all([request("POST"), request("POST")]);
+  for (const response of results) {
+    const body = await response.json();
+    assert.equal(body.onDemand, true);
+    assert.equal(body.top[0].type, "AI Observation");
+  }
+  assert.equal(calls, 1);
+});
+
+test("on-demand analysis skips missing data and retries failed calls without retaining failures", async () => {
+  const empty = await analyzeSample(
+    { evidence: [], warnings: [] },
+    at(8),
+    async () => assert.fail(),
+  );
+  assert.equal(empty.analyzed, null);
+  let calls = 0;
+  const review = reuseReview(() =>
+    analyzeSample(
+      { evidence: [sample("qa", 76, 98)], warnings: [] },
+      at(8),
+      async (messages) => {
+        if (++calls === 1) throw Error("provider");
+        return (await provider(messages, "fixture", 1500)).output;
+      },
+    ),
+  );
+  await assert.rejects(review(), /provider/);
+  assert.equal((await review()).top[0].evidence.now.value, 76);
+});
