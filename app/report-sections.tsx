@@ -16,6 +16,7 @@ const colors: Record<string, string> = {
   "Sick leave": "#08b1c6",
   "Rest day": "#96a5bb",
 };
+// Use the same status color in the donut and its count table.
 function colored(rows: Report["attendance"]) {
   return rows.map((row, i) => ({
     ...row,
@@ -25,6 +26,7 @@ function colored(rows: Report["attendance"]) {
 export default function ReportSections({ report }: { report: Report }) {
   return (
     <>
+      {/* Pair hiring and departure trends with the reasons for company exits. */}
       <section className="mt-5 grid grid-cols-[minmax(0,1.42fr)_minmax(0,1fr)] gap-[18px] max-[920px]:grid-cols-1">
         <OnboardOffboardChart report={report} />
         <BreakdownChart
@@ -34,7 +36,9 @@ export default function ReportSections({ report }: { report: Report }) {
           rows={colored(report.reasons)}
         />
       </section>
+      {/* Traffic views share the report but have independent legends. */}
       <TrafficCharts report={report} />
+      {/* Show training attrition beside the attendance breakdown for the same period. */}
       <section
         className="mt-5 grid grid-cols-2 gap-[18px] max-[920px]:grid-cols-1"
         aria-label="Training and attendance reports"

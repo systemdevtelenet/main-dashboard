@@ -38,16 +38,19 @@ export default function DashboardClient({
   today: string;
   user: { name: string; position: string };
 }) {
+  // Keep separate month and year anchors so switching intervals preserves the last monthly selection.
   const [period, setPeriod] = useState<Period>("Monthly");
   const [selectedMonth, setMonth] = useState("");
   const [yearAnchor, setYearAnchor] = useState("");
   const annual = isAnnual(period);
   const month = annual ? yearAnchor : selectedMonth;
   const [discussionOpen, setDiscussionOpen] = useState(false);
+  // Insights use their own reporting windows. Only the report depends on the dashboard filters.
   const feed = useBriefing();
   const { report, failed, updated, refresh } = useReport(month, period);
   const current = (report?.today ?? today).slice(0, 7);
   const range = report?.range ?? monthLabel(month || current);
+  // Roster totals describe the cutoff date, while scores and exits cover the selected range.
   const snapshot = report
     ? (report.estimated ? "Estimate as of " : "As of ") + report.end
     : "";
@@ -92,6 +95,7 @@ export default function DashboardClient({
         },
       ]
     : [];
+  // Build the download from the same snapshot as the visible cards and account table.
   function exportReport() {
     if (!report || failed) return;
     const records = [
@@ -126,6 +130,7 @@ export default function DashboardClient({
         report.estimated ? "Estimated roster" : "Recorded roster",
       ]),
     ];
+    // Escape embedded quotes and guard cells that spreadsheet readers may interpret as formulas.
     const csv = records
       .map((row) =>
         row
@@ -147,6 +152,7 @@ export default function DashboardClient({
   }
   return (
     <div className="min-h-screen">
+      {/* Global navigation and the signed-in executive's account menu. */}
       <header className="flex h-[72px] items-center justify-between gap-6 bg-[#fffdff] px-7 font-[Arial,Helvetica,sans-serif] text-[#111] max-[1000px]:h-[61px] max-[1000px]:px-[18px] max-[720px]:gap-3">
         <a
           href="#"
@@ -167,6 +173,7 @@ export default function DashboardClient({
             Central Admin
           </span>
         </a>
+        {/* Close the account menu on focus loss. Escape also restores focus to its trigger. */}
         <details
           className="group relative min-w-0"
           onBlur={(event) => {
@@ -211,6 +218,7 @@ export default function DashboardClient({
         </details>
       </header>
       <main className="w-full px-[26px] py-7 max-[1000px]:px-[18px]">
+        {/* Report controls and the summary they affect. */}
         <section aria-labelledby="summary-title">
           <div className="grid items-center gap-x-4 gap-y-3 mb-4 min-[800px]:grid-cols-[1fr_392px]">
             <div>
@@ -221,6 +229,7 @@ export default function DashboardClient({
                 Monitor workforce and operational performance.
               </p>
             </div>
+            {/* The date selector switches between months and years. Export follows the selected interval. */}
             <div className="grid grid-cols-[minmax(178px,1fr)_1fr] gap-2 min-[440px]:gap-3 min-[800px]:self-end">
               <label className="control">
                 <CalendarDays size={16} />
@@ -267,6 +276,7 @@ export default function DashboardClient({
                 {report && `${range} · Updated ${updated} PHT`}
               </span>
             </h2>
+            {/* Switching into an annual view anchors past years in December and the current year in the latest month. */}
             <div
               className="grid h-10 grid-cols-4 rounded-[9px] border border-[#dbe2ed] bg-white p-1 shadow-[0_1px_3px_#18274a09]"
               role="group"
@@ -292,6 +302,7 @@ export default function DashboardClient({
               ))}
             </div>
           </div>
+          {/* A refresh can fail while a previous report is still available. */}
           {failed && (
             <div
               className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
@@ -313,6 +324,7 @@ export default function DashboardClient({
               Loading dashboard…
             </p>
           )}
+          {/* Each card includes its measurement basis so estimates remain visible. */}
           {report && (
             <div className="grid grid-cols-5 font-[Arial,Helvetica,sans-serif] gap-[7px] max-[720px]:grid-cols-2 max-[720px]:gap-2">
               {summary.map((item) => {
@@ -343,6 +355,7 @@ export default function DashboardClient({
             </div>
           )}
         </section>
+        {/* The briefing can load before the report. Discussion needs the report to answer questions. */}
         <LiveInsights
           feed={feed}
           discussionOpen={discussionOpen}
@@ -352,12 +365,14 @@ export default function DashboardClient({
         />
         {report && (
           <>
+            {/* Reset the conversation when the reporting period changes. */}
             <AiDiscussion
               report={report}
               key={report.month + period}
               open={discussionOpen}
               onClose={() => setDiscussionOpen(false)}
             />
+            {/* Account findings add context without changing the traffic light classification. */}
             <AccountHealth report={report} findings={feed.data?.active ?? []} />
             <details className="mt-3 text-xs leading-5 text-slate-500">
               <summary className="cursor-pointer font-medium">
@@ -388,6 +403,7 @@ export default function DashboardClient({
                 a known status are included. All dates use Manila time.
               </p>
             </details>
+            {/* Compare the organization trend with individually selectable account series. */}
             <section
               className="mt-[23px] grid grid-cols-2 gap-[18px] max-[720px]:mt-4 max-[720px]:grid-cols-1 max-[720px]:gap-[18px]"
               aria-label="QA performance"
@@ -427,6 +443,7 @@ export default function DashboardClient({
               </article>
               <AccountQaChart key={report.month + period} report={report} />
             </section>
+            {/* Movement, attendance, traffic lights and training share the same report. */}
             <ReportSections report={report} />
           </>
         )}

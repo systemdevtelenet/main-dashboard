@@ -11,6 +11,7 @@ export function localDirectory() {
     .slice(0, 16);
   return join(homedir(), ".ctnp-insights-" + id);
 }
+// Check the directory itself for ownership and group or public permissions before trusting its socket.
 export function privateDirectory(path: string) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   return (
@@ -20,6 +21,7 @@ export function privateDirectory(path: string) {
   );
 }
 export const socketName = ".s.PGSQL.5432";
+// Only a development web process may discover the local worker through this path.
 export function localReader() {
   if (process.env.NODE_ENV !== "development" || !process.env.SUPABASE_URL)
     return;

@@ -10,6 +10,7 @@ import { FindingDetails } from "./live-insights";
 import { Fragment, useState } from "react";
 
 import { percent, type Report } from "./data/report";
+// Column keys also select the comparison used when sorting the table.
 const columns = [
   ["name", "Account"],
   ["qa", "QA Score"],
@@ -31,11 +32,13 @@ export default function AccountHealth({
   const accounts = report.accounts;
   const [filter, setFilter] = useState("All statuses");
   const [sort, setSort] = useState<{ key: Column; ascending: boolean }>();
+  // Filter first so sorting only mutates the local list of visible rows.
   const rows = accounts.filter(
     (row) => filter === "All statuses" || row.health === filter,
   );
   if (sort) {
     const { key, ascending } = sort;
+    // Health follows the status list. Traffic compares the share of Okay check-ins.
     rows.sort((a, b) => {
       const difference =
         key === "name"
@@ -55,6 +58,7 @@ export default function AccountHealth({
       className="panel mt-5 overflow-hidden"
       aria-labelledby="account-health-title"
     >
+      {/* Report range, estimate indicator and health filter. */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 max-sm:px-4">
         <div>
           <h2 id="account-health-title">Account Health Metrics</h2>
@@ -78,11 +82,13 @@ export default function AccountHealth({
           <ChevronDown size={14} />
         </label>
       </div>
+      {/* Keep the wide table scrollable without widening the dashboard. */}
       <div className="overflow-x-auto">
         <table
           className="account-table min-w-[840px] table-fixed"
           aria-labelledby="account-health-title"
         >
+          {/* Each header exposes its sort state to keyboard and screen reader users. */}
           <thead>
             <tr>
               {columns.map(([key, title]) => {
@@ -140,6 +146,7 @@ export default function AccountHealth({
                 health,
                 checks,
               }) => {
+                // Only attach findings whose primary evidence belongs to this account.
                 const relevant = findings.filter(
                   (f) => f.evidence.metric.scope === name,
                 );
@@ -150,6 +157,7 @@ export default function AccountHealth({
                       <td>{percent(qa)}</td>
                       <td>{percent(attendance)}</td>
                       <td>{percent(attrition)}</td>
+                      {/* A missing check-in history has no percentage to plot. */}
                       <td>
                         {!checks ? (
                           "—"
@@ -186,6 +194,7 @@ export default function AccountHealth({
                         </span>
                       </td>
                     </tr>
+                    {/* Keep the expandable evidence adjacent to its account after sorting. */}
                     {!!relevant.length && (
                       <tr>
                         <td
@@ -220,6 +229,7 @@ export default function AccountHealth({
           </tbody>
         </table>
       </div>
+      {/* The legend follows the segment order used by every traffic bar. */}
       <div
         className="flex justify-center gap-5 py-4 text-xs text-slate-600"
         aria-label="Traffic light legend"

@@ -21,6 +21,7 @@ export async function GET(request: Request) {
   const current = today.slice(0, 7);
   const month = params.get("month") || current;
   const period = (params.get("period") || "Monthly") as Period;
+  // Validate the reporting interval against the same month and year limits as the dashboard.
   if (
     !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
     month > current ||
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
     return new Response(null, { status: 400, headers });
   const { start, end } = windowFor(month, today, period);
   try {
+    // Aggregate the source rows on the server before returning the report.
     const source = await readSources(serverDatabase(), start, end, today);
     return Response.json(buildReport(source, today, month, period), {
       headers,

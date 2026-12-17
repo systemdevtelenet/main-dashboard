@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveExecutive } from "../app/auth/directory.ts";
 
+// Start with one eligible employee and vary individual directory fields in each case.
 const email = "boss@example.test";
 const employee = {
   employee_code: "0012",
@@ -92,6 +93,7 @@ test("employee codes are required and password matches exactly including leading
       null,
     );
   }
+  // The server needs the code to issue approval, but the browser profile must omit it.
   const { profile, code } = resolveExecutive([employee], email);
   assert.deepEqual(profile, {
     name: "Test User",
@@ -110,6 +112,7 @@ test("employee codes are required and password matches exactly including leading
 });
 
 test("dashboard approval cannot be reused for another session, user, or employee code", (t) => {
+  // Restore the caller's signing environment after testing the session binding.
   const previous = process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
   t.after(() => {

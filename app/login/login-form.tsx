@@ -15,6 +15,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
   const [typewriterDeleting, setTypewriterDeleting] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
 
+  // Follow changes to the operating system's motion preference while the form is open.
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const updateMotionPreference = () => setReduceMotion(mediaQuery.matches);
@@ -25,6 +26,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
       mediaQuery.removeEventListener("change", updateMotionPreference);
   }, []);
 
+  // Schedule a single typing or deletion step and cancel it when the word or preference changes.
   useEffect(() => {
     if (reduceMotion) {
       return;
@@ -57,6 +59,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
     return () => clearTimeout(timeout);
   }, [reduceMotion, typewriterDeleting, typewriterIndex, typewriterText]);
 
+  // Prevent duplicate submissions and replace the login history entry after approval.
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!enabled || submitting) return;
@@ -77,7 +80,9 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
 
   return (
     <main className="flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-[#F8F8F6] text-[#17283B] lg:grid lg:grid-cols-[minmax(0,1.35fr)_minmax(360px,1fr)]">
+      {/* Desktop introduction. Small screens use the shorter headline above the form. */}
       <section className="relative hidden min-h-[100dvh] overflow-hidden bg-[#132B43] text-white lg:flex lg:flex-col lg:justify-between">
+        {/* Layer the image, contrast overlay and decorative rings behind the copy. */}
         <div className="absolute inset-y-0 right-0 flex items-center">
           <Image
             src="/login-hero.png"
@@ -95,6 +100,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
           <div className="absolute -bottom-28 -left-32 h-[380px] w-[380px] rounded-full border-[55px] border-[#C8A54B]/30" />
         </div>
 
+        {/* The rotating subject uses the same animation state on both layouts. */}
         <div className="relative z-10 flex flex-1 flex-col justify-center px-[clamp(2rem,5vw,4rem)] py-12">
           <div className="max-w-2xl">
             <h1 className="text-[clamp(2.75rem,5vw,4.5rem)] font-semibold leading-[0.98] tracking-[-0.035em]">
@@ -117,6 +123,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
           </div>
         </div>
 
+        {/* Overview of the reporting areas available after sign-in. */}
         <div className="relative z-10 px-[clamp(2rem,5vw,4rem)] pb-[clamp(2rem,4vw,3rem)]">
           <div className="mb-[clamp(2rem,5vh,3rem)] grid max-w-3xl grid-cols-3 gap-[clamp(1rem,2.5vw,2rem)]">
             <div className="border-l border-white/20 pl-4">
@@ -146,6 +153,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
         </div>
       </section>
 
+      {/* The form can scroll independently on short desktop screens. */}
       <section className="flex min-h-[100dvh] w-full overflow-y-auto px-4 py-8 sm:px-8 sm:py-10 lg:px-[clamp(2rem,5vw,5rem)] lg:py-12">
         <div className="relative z-10 mx-auto flex h-auto min-h-full w-full max-w-[34rem] flex-col justify-center">
           <div className="mb-2 flex justify-center">
@@ -160,6 +168,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
             />
           </div>
 
+          {/* Compact introduction for layouts without the side panel. */}
           <div className="mb-4 min-h-14 text-center lg:hidden">
             <p className="mt-2 text-xl font-semibold tracking-[-0.03em] text-[#17283B]">
               One view of your
@@ -182,7 +191,9 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
             </p>
           </div>
 
+          {/* The server action decides whether this session may enter the dashboard. */}
           <form className="space-y-5" onSubmit={handleLogin}>
+            {/* Email field and its leading icon. */}
             <div>
               <label
                 htmlFor="dashboard-username"
@@ -219,6 +230,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
               </div>
             </div>
 
+            {/* Password field, visibility control and sign-in feedback. */}
             <div>
               <label
                 htmlFor="dashboard-password"
@@ -252,6 +264,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
                   }}
                   className="h-14 w-full rounded-xl border border-[#D7DDE3] bg-white pl-12 pr-12 text-[15px] text-[#17283B] outline-none transition placeholder:text-[#9AA4AF] focus:border-[#2F6798] focus:ring-4 focus:ring-[#2F6798]/10 disabled:cursor-not-allowed disabled:opacity-60"
                 />
+                {/* Changing visibility preserves the entered password and does not submit the form. */}
                 <button
                   type="button"
                   aria-label={showPassword ? "Hide password" : "Show password"}
@@ -300,6 +313,7 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
               )}
             </div>
 
+            {/* Help stays on this page so the user can resume entering credentials. */}
             <div className="flex items-center justify-end gap-4 pt-1 text-sm">
               <button
                 type="button"

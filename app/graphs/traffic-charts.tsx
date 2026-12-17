@@ -4,6 +4,7 @@ import type { Report } from "../data/report";
 import { accountColors } from "./account-colors";
 import { Plot, useVisibleSeries, type Series } from "./plot";
 
+// Array positions match the three counts in each traffic bucket.
 const statuses = [
   { name: "Okay", color: "var(--color-okay)" },
   { name: "Shaky", color: "var(--color-shaky)" },
@@ -13,6 +14,7 @@ const statuses = [
 export default function TrafficCharts({ report }: { report: Report }) {
   const [status, setStatus] = useState(-1);
   const { trafficTrend } = report;
+  // Account order is stable across buckets. Missing counts stay distinct from zero check-ins.
   const accounts = (trafficTrend[0]?.accounts ?? []).map(({ name }, i) => ({
     name,
     color: accountColors[name],
@@ -24,6 +26,7 @@ export default function TrafficCharts({ report }: { report: Report }) {
         : counts[status];
     }),
   }));
+  // The organization trend always includes all statuses, regardless of the account filter.
   const totals = statuses.map((item, i) => ({
     ...item,
     values: trafficTrend.map((bucket) => bucket.values[i]),
@@ -33,11 +36,13 @@ export default function TrafficCharts({ report }: { report: Report }) {
       className="mt-5 grid grid-cols-2 gap-[18px] max-[720px]:grid-cols-1"
       aria-label="Traffic light reports"
     >
+      {/* Total check-ins by status across the reporting period. */}
       <TrafficChart
         title={report.period + " Traffic Light Trends"}
         report={report}
         series={accounts.length ? totals : []}
       />
+      {/* The account view can isolate a status or sum all three. */}
       <TrafficChart
         title="Traffic Lights by Account"
         report={report}
@@ -81,6 +86,7 @@ function TrafficChart({
   const { visible, legend } = useVisibleSeries(series);
   return (
     <article className="panel flex flex-col p-3 max-sm:p-2.5">
+      {/* Only the account chart supplies a status selector alongside the legend. */}
       <div className="mb-1 flex flex-wrap items-start gap-1.5">
         <Icon size={17} className="mt-1 text-blue-600" />
         <div>
@@ -92,6 +98,7 @@ function TrafficChart({
         {legend}
         {children}
       </div>
+      {/* Both charts share bucket labels and distinguish hidden series from empty data. */}
       <Plot
         title={title}
         series={visible}

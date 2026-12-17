@@ -1,3 +1,4 @@
+// Stable account colors keep QA and traffic charts comparable when a series is hidden.
 export const accountColors: Record<string, string> = {
   BF: "#8554dc",
   COVA: "#356be4",

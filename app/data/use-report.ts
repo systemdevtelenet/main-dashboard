@@ -8,6 +8,7 @@ export function useReport(month: string, period: Period) {
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useRef(() => {});
+  // Each filter combination owns its fetches, event stream and fallback timer.
   useEffect(() => {
     let disposed = false,
       working = false,
@@ -16,6 +17,7 @@ export function useReport(month: string, period: Period) {
     let debounce: ReturnType<typeof setTimeout>;
     async function load() {
       if (disposed || document.hidden) return;
+      // Collapse refreshes received during an active request into a single follow-up read.
       if (working) {
         queued = true;
         return;
@@ -35,6 +37,7 @@ export function useReport(month: string, period: Period) {
         }
         if (!response.ok) throw new Error();
         const report: Report = await response.json();
+        // Commit the report and its display timestamp together.
         if (!disposed) {
           setSnapshot({
             report,
@@ -62,6 +65,7 @@ export function useReport(month: string, period: Period) {
       setRefreshing(true);
       void load();
     };
+    // Coalesce bursts of table changes and keep polling in case the live stream disconnects.
     const events = new EventSource("/api/dashboard/events");
     events.onmessage = () => {
       clearTimeout(debounce);
@@ -71,6 +75,7 @@ export function useReport(month: string, period: Period) {
     document.addEventListener("visibilitychange", load);
     window.addEventListener("online", load);
     void load();
+    // Stop old subscriptions before a new date selection starts loading.
     return () => {
       disposed = true;
       events.close();
@@ -81,6 +86,7 @@ export function useReport(month: string, period: Period) {
       window.removeEventListener("online", load);
     };
   }, [month, period]);
+  // Keep the last successful snapshot visible only when it matches the selected filters.
   const matches =
     snapshot?.report.period === period &&
     (!month || snapshot.report.month === month);

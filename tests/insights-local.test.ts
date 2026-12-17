@@ -9,6 +9,7 @@ import { localStore } from "../insights/local-worker";
 import { localReader } from "../insights/local-path";
 import { config, monitor } from "../insights/service";
 
+// Hold authentication constant while testing storage discovery and availability.
 const briefing = (db: SQL | null) =>
   serve(
     new Request("http://localhost/api/ai-insights/briefing"),
@@ -40,6 +41,7 @@ test(
   "development worker persists checks across restarts and never opens a production fallback",
   { skip: process.platform !== "linux" },
   async (t) => {
+    // Redirect local state to an isolated home for both simulated worker lifetimes.
     const home = await mkdtemp(join(tmpdir(), "ctnp-worker-"));
     const before = process.env;
     process.env = {
@@ -56,6 +58,7 @@ test(
       await rm(home, { recursive: true, force: true });
     });
     assert.equal(localReader(), undefined);
+    // Write a run on the first pass and read it back after reopening the store.
     for (let i = 0; i < 2; i++) {
       const store = await localStore();
       try {
@@ -76,6 +79,7 @@ test(
           const data = await res.json();
           assert.ok(data.checked);
           assert.equal(data.status, "Monitoring only");
+          // Even an existing socket must be ignored in production mode.
           Object.assign(process.env, { NODE_ENV: "production" });
           assert.equal(localReader(), undefined);
           await assert.rejects(localStore(), /unavailable/);

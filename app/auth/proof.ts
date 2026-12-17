@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+// Preserve the employee code as text so leading zeros remain significant.
 export function matchesPassword(password: string, code: string) {
   if (!code.trim()) return false;
   const submitted = Buffer.from(password);
@@ -19,6 +20,7 @@ export function sessionProof(sessionId: string, userId: string, code: string) {
     .digest("base64url");
 }
 
+// The timing-safe comparison requires equal byte lengths.
 export function matchesProof(provided: string, expected: string) {
   const bytes = Buffer.from(provided);
   const target = Buffer.from(expected);

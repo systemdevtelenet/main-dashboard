@@ -1,3 +1,8 @@
+import {
+  displayFinding,
+  describeChange,
+  explainFinding,
+} from "../insights/presentation";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,8 +26,10 @@ import { correlate, detect, order, type Finding } from "../insights/engine";
 import { reason } from "../insights/reasoning";
 import type { Store } from "../insights/db";
 const c = config.parse({ debounce: 0, model: "test", dailyTokens: 500000 });
+// Convert the test's Manila clock hours to UTC timestamps for the scheduler.
 const at = (h: number) => new Date(Date.UTC(2026, 11, 15, h - 8)).toISOString();
 const day = "2026-12-14";
+// Build equal consecutive windows with enough observations for normal validation.
 function sample(key: string, now: number, base: number): Evidence {
   const metric = configure().find(
     (m) => m.key === key && m.scope === "Organization",
@@ -41,6 +48,7 @@ function sample(key: string, now: number, base: number): Evidence {
     trend: [],
   };
 }
+// Generate structured responses from each request so event identifiers stay consistent across runs.
 const provider: Provider = async (messages) => {
   const data = JSON.parse(messages[1].content);
   return {
@@ -62,6 +70,7 @@ const provider: Provider = async (messages) => {
     },
   };
 };
+// Create the real analytics schema in memory for each independent worker scenario.
 async function isolated() {
   const db = new PGlite();
   await db.exec(readFileSync("database/ai-insights.sql", "utf8"));
@@ -72,6 +81,7 @@ test("priority scenario persists evidence, preserves other issues and avoids sta
   t.after(close);
   const evidence = [sample("attendance", 85, 97)];
   let calls = 0;
+  // Advance the monitor, process due jobs and read the latest published ranking as one test step.
   async function cycle(h: number) {
     const now = at(h);
     await monitor(db, c, now, async () => ({ evidence, warnings: [] }), true);
@@ -177,6 +187,7 @@ test("concurrent monitoring, recovery after restart, bounded provider retries, m
   const { db, close } = await isolated();
   t.after(close);
   const read = async () => ({ evidence: [sample("qa", 70, 98)], warnings: [] });
+  // Competing checks at the same instant should produce a single monitoring run.
   const runs = await Promise.all([
     monitor(db, c, at(8), read),
     monitor(db, c, at(8), read),
@@ -184,6 +195,7 @@ test("concurrent monitoring, recovery after restart, bounded provider retries, m
   assert.equal(runs.filter(Boolean).length, 1);
   await monitor(db, c, at(9), read);
   assert.equal((await db.query("select * from ctnp_ai.jobs")).rows.length, 1);
+  // Simulate an interrupted attempt by leaving an expired lease in the queue.
   await db.query(
     "update ctnp_ai.jobs set state='processing',expires=$1,attempts=1",
     [at(8)],
@@ -200,6 +212,7 @@ test("concurrent monitoring, recovery after restart, bounded provider retries, m
     (await db.query("select * from ctnp_ai.insights")).rows.length,
     0,
   );
+  // The database shares the manual review limit across callers.
   for (const allowed of [true, false])
     assert.equal(
       (await db.query("select ctnp_ai.request_review($1) ok", ["a".repeat(64)]))
@@ -255,6 +268,7 @@ test("critical override, cooldown, API history, stable polling, no-cost budget c
   metric.metric.critical = 80;
   const read = async () => ({ evidence: [metric], warnings: [] });
   const now = at(8);
+  // Exercise the API against the same store the monitoring cycle writes.
   const get = (path: string) =>
     serve(
       new Request("https://example.test/" + path),
@@ -289,6 +303,7 @@ test("critical override, cooldown, API history, stable polling, no-cost budget c
   assert.equal((await get("status")).status, 200);
   metric.now.value = 60;
   await monitor(db, c, at(10), read, true);
+  // Check the budget before the provider can incur a charge.
   const result = await processJobs(
     db,
     { ...c, dailyTokens: 0 },
@@ -389,6 +404,7 @@ test("private roles, read-only API and transactional source invalidations", asyn
     (await pg.query("select kind from ctnp_ai.wakeups")).rows.length,
     1,
   );
+  // Switch database roles to verify what the web application can actually read or modify.
   await pg.exec("reset role;set role ctnp_ai_reader");
   await pg.query("select * from ctnp_ai.insights");
   await assert.rejects(pg.query("select * from ctnp_ai.snapshots"));
@@ -445,6 +461,7 @@ test("a queued review stays pending until the worker publishes the new finding",
     () => db,
   );
   assert.equal(post.status, 202);
+  // Follow the timestamp returned by the POST through monitoring and publication.
   const { requested } = await post.json();
   const get = async () => {
     const response = await serve(
@@ -477,4 +494,78 @@ test("a queued review stays pending until the worker publishes the new finding",
   const done = await get();
   assert.equal(done.review, "completed");
   assert.equal(done.top[0].evidence.now.value, 76);
+});
+
+test("Groq selects a routine observation once per comparable dataset without creating a metric alert", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const enabled = process.env.INSIGHTS_AI_ENABLED;
+  process.env.INSIGHTS_AI_ENABLED = "true";
+  t.after(() => {
+    if (enabled === undefined) delete process.env.INSIGHTS_AI_ENABLED;
+    else process.env.INSIGHTS_AI_ENABLED = enabled;
+  });
+  const evidence = [
+    sample("qa", 98.05, 98.17),
+    sample("low_repeat", 2.11, 1.41),
+    sample("attendance", 90, 90),
+  ];
+  evidence[2].now.n = 0;
+  const run = (hour: number) =>
+    monitor(db, c, at(hour), async () => ({ evidence, warnings: [] }), true);
+  assert.equal((await run(8))?.created, 1);
+  const result = await processJobs(db, c, at(8), async (messages) => {
+    const { comparisons } = JSON.parse(messages[1].content);
+    assert.equal(comparisons.length, 2);
+    return {
+      input: 300,
+      outputTokens: 40,
+      output: {
+        primary: "low_repeat/Organization",
+        context: "qa/Organization",
+        action: "quality",
+      },
+    };
+  });
+  assert.deepEqual(result && "published" in result && result.published, 1);
+  const latest = async () =>
+    (
+      await db.query<{ body: Finding[] }>(
+        "select body from ctnp_ai.briefings order by published desc limit 1",
+      )
+    ).rows[0].body;
+  const [item] = await latest();
+  assert.equal(item.type, "AI Observation");
+  // Older stored observations should display the current wording without a data migration.
+  const legacy = displayFinding({ ...item, type: "Groq observation" });
+  assert.equal(legacy.type, "AI Observation");
+  assert.match(
+    describeChange(legacy.evidence),
+    /two or more QA scores below 90% rose from 1.41% to 2.11%, a change of 0.7 percentage points/,
+  );
+  assert.doesNotMatch(explainFinding(legacy), /of 150/);
+  legacy.evidence.now.n = legacy.evidence.base.n = 142;
+  assert.match(explainFinding(legacy), /3 of 142.*2 of 142.*98.17% to 98.05%/);
+  assert.equal(item.evidence.metric.key, "low_repeat");
+  assert.match(item.impact, /98.17%.*98.05%/);
+  assert.equal(item.favorable, null);
+  // A different source order must not trigger another provider request.
+  evidence.reverse();
+  assert.equal((await run(9))?.created, 0);
+  // Remove the valid sample, restore it, then replace the routine observation with a metric alert.
+  evidence[2].now.n = evidence[1].now.n = 0;
+  assert.equal((await run(10))?.created, 0);
+  assert.deepEqual(await latest(), []);
+  evidence[2].now.n = evidence[1].now.n = 150;
+  assert.equal((await run(11))?.created, 1);
+  evidence[2].now.value = 75;
+  assert.equal((await run(12))?.created, 1);
+  assert.deepEqual(await latest(), []);
+  await processJobs(
+    db,
+    c,
+    new Date(Date.parse(at(12)) + 1000).toISOString(),
+    provider,
+  );
+  assert.equal((await latest())[0].issue, "qa/Organization");
 });

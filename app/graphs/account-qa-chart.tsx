@@ -9,14 +9,17 @@ const target = 90;
 
 export default function AccountQaChart({ report }: { report: Report }) {
   const { period, qaChart } = report;
+  // Assign colors before filtering so toggling a legend entry preserves the other account colors.
   const series = qaChart.series.map((s) => ({
     ...s,
     color: accountColors[s.name],
   }));
+  // Keep the full list to distinguish an empty period from a chart with all accounts hidden.
   const { visible, legend } = useVisibleSeries(series, target);
 
   return (
     <article className="panel flex flex-col p-3 max-sm:p-2.5">
+      {/* Chart heading, reporting range and interactive account legend. */}
       <div className="mb-1 flex flex-wrap items-start gap-1.5">
         <ChartPie
           size={15}
@@ -32,6 +35,7 @@ export default function AccountQaChart({ report }: { report: Report }) {
         </div>
         {legend}
       </div>
+      {/* Monthly buckets represent days. Connecting gaps changes the line, not the underlying scores. */}
       <Plot
         title={period + " QA by account"}
         dailyMonth={period === "Monthly" ? report.month : undefined}

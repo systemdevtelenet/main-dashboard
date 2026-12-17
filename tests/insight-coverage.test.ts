@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { coverageSummary } from "../app/insight-coverage";
 
 test("coverage summarizes each affected area once", () => {
+  // Mix source-level and metric-level messages to check grouping, including overlapping attendance terms.
   const warnings = [
     "Attendance rate · missing data",
     "Unmapped trainee attendance codes were excluded.",

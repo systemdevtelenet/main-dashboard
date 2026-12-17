@@ -8,6 +8,7 @@ import {
 } from "../app/data/report.ts";
 import { readSources } from "../app/data/source.ts";
 
+// Anchor the fixtures partway through a month so future buckets are observable.
 const day = "2026-12-15";
 function source() {
   return {
@@ -77,6 +78,7 @@ function source() {
     })),
   };
 }
+// Calendar and score cases distinguish future periods, missing scores and measured zeros.
 test("Manila month boundaries, leap years and current month cut-off", () => {
   assert.equal(manilaDay(new Date("2026-12-31T16:00:00Z")), "2027-01-01");
   assert.equal(shiftMonth("2026-01", -1), "2025-12");
@@ -170,6 +172,7 @@ test("no invented measurements with empty sources", () => {
   assert.equal(r.attrition, null);
   assert.deepEqual(r.accounts, []);
 });
+// Model the paginated database interface and capture the account scopes passed to the traffic RPC.
 function mockDatabase(values = [], accounts = []) {
   return {
     fail: false,
@@ -259,6 +262,7 @@ test("only the seven clients reach account rows, QA series and traffic scopes", 
 });
 
 test("database reads page through the server limit and reject partial reports", async () => {
+  // Cross two page boundaries so a later request can fail after earlier rows were received.
   const values = Array.from({ length: 2101 }, (_, id) => ({ id }));
   const db = mockDatabase(values);
   assert.deepEqual((await readSources(db, day, day, day)).employees, values);
@@ -337,6 +341,7 @@ test("all rates, activity and trend totals use the dashboard window and stop at 
     assert.equal(r.trainees, 1);
   }
 });
+// Historical fixtures exercise changes on both sides of the selected cutoff.
 test("historical rosters reverse later changes, respect Manila boundaries and flag estimates", () => {
   const s = source();
   s.employees.push({
@@ -390,6 +395,7 @@ test("historical rosters reverse later changes, respect Manila boundaries and fl
   }
 });
 
+// Check that the fixed four-week display covers every day of longer months.
 test("four weeks include days 29–31 and every day is counted exactly once", () => {
   for (const [month, days] of [
     ["2025-02", 28],

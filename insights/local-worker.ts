@@ -8,6 +8,7 @@ import { localDirectory, privateDirectory, socketName } from "./local-path";
 import type { Store } from "./db";
 
 export async function localStore() {
+  // Refuse local storage when production or remote connection settings are present.
   if (
     process.platform !== "linux" ||
     process.env.NODE_ENV === "production" ||
@@ -25,11 +26,13 @@ export async function localStore() {
     lock.listen("\0" + dir, resolve);
   });
   lock.unref();
+  // Only the lock holder may replace a stale socket left by an interrupted worker.
   const path = join(dir, socketName);
   rmSync(path, { force: true });
   const pg = await PGlite.create(join(dir, "state"));
   const socket = new PGLiteSocketServer({ db: pg, path, maxConnections: 8 });
   try {
+    // Initialize the analytics schema before allowing the dashboard to connect.
     await pg.exec(readFileSync("database/ai-insights.sql", "utf8"));
     await socket.start();
   } catch (error) {
@@ -40,6 +43,7 @@ export async function localStore() {
   return {
     query: pg.query.bind(pg),
     transaction: pg.transaction.bind(pg),
+    // Stop readers before closing the database and releasing the writer lock.
     async close() {
       await socket.stop();
       await pg.close();

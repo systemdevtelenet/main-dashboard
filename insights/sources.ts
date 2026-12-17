@@ -17,6 +17,7 @@ import {
 } from "./metrics";
 
 type Row = Record<string, string | number | null>;
+// Each entry lists schema, table, selected columns and an optional date column. The first column is the row key.
 const tables = {
   qa: [
     "qa_system",
@@ -76,6 +77,7 @@ export type Input = Record<Key, Row[]> &
   Pick<Sources, "accounts" | "assignments" | "traffic"> & { faults: string[] };
 // Re-read the mutable tail on each regular check. Events and hourly reviews
 // invalidate the full history, including backdated corrections.
+// Reuse dated history within this worker process between full reloads.
 const cache = new Map<string, { at: number; rows: Row[] }>();
 export async function collect(
   db: SupabaseClient,
@@ -85,6 +87,7 @@ export async function collect(
   const exact = { count: "exact" as const },
     start = shift(today, -97),
     faults: string[] = [];
+  // Resolve account codes and assignment periods before loading account-specific traffic.
   const [accounts, assignments] = await Promise.all([
     pages<Sources["accounts"][number]>((a, b) =>
       db
@@ -102,6 +105,7 @@ export async function collect(
         .range(a, b),
     ),
   ]);
+  // Duplicate codes make scope resolution ambiguous. Missing codes are recorded as coverage warnings.
   if (
     !accounts.length ||
     new Set(accounts.map((a) => a.account_code)).size !== accounts.length
@@ -114,6 +118,7 @@ export async function collect(
     (Object.keys(tables) as Key[]).map(async (key) => {
       const [schema, table, cols, date] = tables[key];
       const cached = cache.get(key);
+      // Within the cache lifetime, replace the last eight calendar days to pick up recent corrections.
       const incremental =
         date && cached && !full && Date.now() - cached.at < 3600000;
       const first = incremental ? shift(today, -7) : start;
@@ -123,6 +128,7 @@ export async function collect(
           if (date) q = q.gte(date, first).lte(date, today);
           return q.order(cols.split(",")[0]).range(a, b);
         });
+        // Retain earlier rows only within the rolling history window, then append the fresh slice.
         const rows =
           incremental && date
             ? cached.rows
@@ -131,6 +137,7 @@ export async function collect(
                 )
                 .concat(recent)
             : recent;
+        // Check row keys after merging pages so duplicate records cannot inflate the sample.
         if (
           new Set(rows.map((r) => r[cols.split(",")[0]])).size !== rows.length
         )
@@ -139,12 +146,14 @@ export async function collect(
           cache.set(key, { at: incremental ? cached.at : Date.now(), rows });
         input[key] = rows;
       } catch {
+        // Record the failed source and discard its cache to force a fresh read next time.
         input[key] = [];
         faults.push(table + " unavailable or inconsistent");
         cache.delete(key);
       }
     }),
   );
+  // Reuse the dashboard RPC so both views read the same saved traffic statuses.
   try {
     input.traffic = await readTraffic(
       db,
@@ -160,6 +169,7 @@ export async function collect(
   return input;
 }
 
+// Turn source rows into scoped aggregates and collect coverage warnings separately from metric limitations.
 export function measure(
   d: Input,
   metrics: Metric[],
@@ -202,6 +212,7 @@ export function measure(
   )
     warnings.add("No mapped assessment ratings in the review window.");
   const enroll = new Map(d.enrollments.map((t) => [t.enrollment_id, t]));
+  // Resolve session dates and assignment windows once before measuring individual scopes.
   const session = new Map(
     d.sessions.map((s) => [s.session_id, String(s.session_date)]),
   );
@@ -218,6 +229,7 @@ export function measure(
         a.from <= date &&
         (!a.to || a.to >= date),
     );
+  // Identify repeated employee-day pairs before computing attendance rates.
   const seen = new Set<string>(),
     duplicates = new Set<string>();
   for (const r of d.attendance) {
@@ -225,6 +237,7 @@ export function measure(
     if (seen.has(k)) duplicates.add(k);
     seen.add(k);
   }
+  // Compare submission times in the business time zone for intraday QA.
   const fmt = new Intl.DateTimeFormat("sv-SE", {
     timeZone: zone,
     year: "numeric",
@@ -250,6 +263,7 @@ export function measure(
       (!e.hire_date || e.hire_date <= today),
   );
   const evidence: Evidence[] = [];
+  // Build one organization view and a separate view for each mapped client.
   for (const scope of [org, ...d.accounts.map((a) => a.account_code)]) {
     const account = d.accounts.find(
       (a) => a.account_code === scope,
@@ -278,6 +292,7 @@ export function measure(
         enroll.has(r.enrollment_id) &&
         inScope(enroll.get(r.enrollment_id)?.account_id),
     );
+    // Memoize each date window within its scope because several metrics share the same underlying rows.
     const cache = new Map<string, Map<string, Reading>>();
     function window(start: string, end: string, intraday = false) {
       const key = start + end + intraday;
@@ -287,6 +302,7 @@ export function measure(
       cache.set(key, results);
       const within = (date: unknown) =>
         typeof date === "string" && date >= start && date <= end;
+      // Retain sample size and the newest contributing date for downstream quality checks.
       const put = (
         name: string,
         value: number | null,
@@ -300,6 +316,7 @@ export function measure(
         );
         results.set(name, { start, end, value, n, last, problem });
       };
+      // Intraday QA includes scores submitted on the evaluation day through the shared local cutoff.
       const q = evaluations.filter(
         (r) =>
           within(r.evaluation_date) &&
@@ -327,6 +344,7 @@ export function measure(
         results.get("qa_today")!.through = clock + " " + zone;
         return results;
       }
+      // Count agents with at least two scores below the reporting benchmark, once per agent.
       const low = new Map<unknown, number>();
       for (const r of q)
         if (r.agent_employee_id && Number(r.qa_score) < 90)
@@ -338,6 +356,7 @@ export function measure(
         dates,
         invalid,
       );
+      // Coverage uses distinct employees assigned at the end of this window.
       const roster = new Set(
         assignments
           .filter(
@@ -358,6 +377,7 @@ export function measure(
           ? "Incomplete agent mapping"
           : undefined,
       );
+      // Restrict the workday denominator to present, late, undertime and absent records.
       const days = attendance.filter(
         (r) =>
           within(r.attendance_date) &&
@@ -367,6 +387,7 @@ export function measure(
       const duplicate = days.some((r) =>
         duplicates.has(r.workforce_employee_id + "/" + r.attendance_date),
       );
+      // Only attribute a shift when exactly one local schedule applies to that employee-day.
       const shifts = new Map<string, Row[]>();
       for (const r of days) {
         const date = String(r.attendance_date);
@@ -387,6 +408,7 @@ export function measure(
         if (!shifts.has(label)) shifts.set(label, []);
         shifts.get(label)!.push(r);
       }
+      // Recurrence is measured per person while individual status rates are measured per day.
       const people = new Set(days.map((r) => r.workforce_employee_id));
       const absent = new Map<unknown, number>();
       for (const r of days)
@@ -411,6 +433,7 @@ export function measure(
           ad,
           duplicate ? "Duplicate employee-days" : undefined,
         );
+        // Limit shift details to sufficiently populated groups and keep the evidence compact.
         results.get(name)!.breakdown = [...shifts]
           .filter(([, rows]) => rows.length >= 20)
           .map(([label, rows]) => ({
@@ -437,6 +460,7 @@ export function measure(
       const counts = signals(checks),
         total = counts.reduce((a, b) => a + b, 0);
       const cd = checks.map((t) => t.assessment_date);
+      // Withhold unrecognized statuses and duplicate check-ins for the same employee, account and date.
       const bad =
         total !== checks.length ||
         new Set(
@@ -449,6 +473,7 @@ export function measure(
       counts.forEach((v, i) =>
         put("traffic" + i, percentage(v, total), total, cd, bad),
       );
+      // Compare against Okay check-ins for the same employee and account exactly one week earlier.
       const matched = checks.filter((t) =>
         traffic.some(
           (p) =>
@@ -468,6 +493,7 @@ export function measure(
         matched.map((t) => t.assessment_date),
         bad,
       );
+      // Track company exits separately from account and line-of-business moves.
       const departures = events.filter((r) => within(r.separation_date));
       const exits = departures.filter((r) => r.exit_scope === "company");
       const ed = exits.map((e) => e.separation_date);
@@ -491,6 +517,7 @@ export function measure(
           exits.length,
           ed,
         );
+      // Missing hire dates affect both hiring totals and the tenure distribution.
       const hires = d.roster.filter((e) => within(e.hire_date));
       const incomplete =
         missing > d.roster.length * 0.1 ? "Incomplete hire history" : undefined;
@@ -531,6 +558,7 @@ export function measure(
       }));
       put("employees", d.roster.length, d.roster.length, [end]);
       put("active", active.length, active.length, [end]);
+      // Account attrition includes moves out of the account. Organization attrition counts company exits only.
       const n = account
         ? active.filter((e) => roster.has(Number(e.id))).length
         : active.length;
@@ -542,6 +570,7 @@ export function measure(
         departures.map((e) => e.separation_date),
         !n || !losses ? "Insufficient exit or roster evidence" : undefined,
       );
+      // Select training cohorts by batch end date and count outcomes recorded by the cutoff.
       const closed = new Map(
         d.batches
           .filter((b) => within(b.ends_on))
@@ -562,6 +591,7 @@ export function measure(
           cohort.map((t) => closed.get(t.batch_id)),
           !recorded.length ? "No recorded outcome dates" : undefined,
         );
+        // Include only sufficiently large batches with numeric identifiers in the supporting evidence.
         results.get(name)!.breakdown = [...closed.keys()]
           .flatMap((id) => {
             const group = cohort.filter((t) => t.batch_id === id);
@@ -576,6 +606,7 @@ export function measure(
           })
           .slice(0, 6);
       }
+      // Use session dates to place trainee attendance in its reporting window.
       const sessions = trainee.filter(
         (r) =>
           within(session.get(r.session_id)) &&
@@ -594,6 +625,7 @@ export function measure(
           ? undefined
           : "Duplicate training attendance",
       );
+      // Accept only explicitly percentage-based ratings before checking their range.
       const ratings = tests.filter(
         (t) =>
           within(t.assessed_on) &&
@@ -616,12 +648,14 @@ export function measure(
         snapshot = ["employees", "active", "tenure", "attrition"].includes(
           m.key,
         );
+      // Live and snapshot metrics include today. Attendance allows two days for shifts to close.
       const end = shift(
         today,
         live || snapshot ? 0 : m.domain === "Attendance" ? -2 : -1,
       );
       const get = (date: string) =>
         window(shift(date, 1 - m.days), date, live).get(m.key)!;
+      // Compare intraday results with the same weekday last week and other metrics with the preceding window.
       const now = get(end),
         base = get(shift(end, live ? -7 : -m.days));
       if (!now || !base) throw Error("unregistered calculation");
@@ -631,7 +665,9 @@ export function measure(
           !d.roster.length)
       )
         now.problem = "Required roster unavailable";
+      // The service must supply an actual archived roster before it can compare snapshot metrics.
       if (snapshot) base.problem = "Requires archived roster snapshot";
+      // Daily readings support trend detection. Nine prior weeks calibrate the weekly threshold.
       const trend =
         m.days === 7 && !snapshot
           ? Array.from(

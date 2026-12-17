@@ -9,6 +9,7 @@ type Page = PromiseLike<{
   error: unknown;
   count: number | null;
 }>;
+// Supabase ranges are inclusive. Advance by the number received and verify the exact total.
 export async function pages<T>(
   read: (from: number, to: number) => Page,
 ): Promise<T[]> {
@@ -42,6 +43,7 @@ export async function readSources(
       .order("account_id")
       .range(a, b),
   );
+  // Share the assignment read between report calculations and the account traffic requests.
   const assignmentQuery = pages<Sources["assignments"][number]>((a, b) =>
     db
       .from("employee_assignments")
@@ -49,6 +51,7 @@ export async function readSources(
       .order("assignment_id")
       .range(a, b),
   );
+  // Fetch report inputs together. Roster reconstruction also needs events outside the selected window.
   const [
     employees,
     assignments,
@@ -109,6 +112,7 @@ export async function readSources(
         .order("evaluation_id")
         .range(a, b),
     ),
+    // The current roster already includes today's status. Past cutoffs need the change history.
     end === today
       ? []
       : pages<Sources["history"][number]>((a, b) =>
@@ -145,11 +149,13 @@ export async function readTraffic(
   end: string,
 ) {
   const assignments = await assignmentQuery;
+  // The traffic RPC expects an exclusive upper bound, while the dashboard includes the final day.
   const exclusiveEnd = new Date(Date.parse(end) + 86400000)
     .toISOString()
     .slice(0, 10);
   const groups = await Promise.all(
     accounts.map(async ({ account_id }) => {
+      // Send each assigned employee once per account, even when assignments repeat.
       const ids = [
         ...new Set(
           assignments
@@ -177,6 +183,7 @@ export async function readTraffic(
           .order("employee_id")
           .range(a, b),
       );
+      // Restore the account key before combining the per-account results.
       return entries.map((entry) => ({ ...entry, account_id }));
     }),
   );

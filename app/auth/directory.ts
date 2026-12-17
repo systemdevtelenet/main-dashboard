@@ -37,6 +37,7 @@ export function resolveExecutive(rows: Employee[], verifiedEmail: string) {
     normalize(employee.status?.status_name) !== "active"
   )
     return null;
+  // Normalize spacing before matching the complete executive title.
   const position = employee.position?.position_name
     ?.trim()
     .replace(/\s+/g, " ");
@@ -54,6 +55,7 @@ export async function lookupExecutive(
   // Escape regex metacharacters, then quote the literal for PostgREST's OR grammar.
   const literal = verifiedEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = JSON.stringify(`^[[:space:]]*${literal}[[:space:]]*$`);
+  // Two matches are enough to establish ambiguity across the three email columns.
   const { data, error } = await directory
     .from("employees")
     .select(

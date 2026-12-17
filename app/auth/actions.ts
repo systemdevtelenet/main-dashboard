@@ -20,6 +20,7 @@ export async function signIn(email: string, password: string) {
     password.length > 4096
   )
     return "Enter your email and password.";
+  // Discard any previous approval before attempting a new sign-in.
   const store = await cookies();
   store.delete(proofCookie);
   const client = await authClient(true);
@@ -31,6 +32,7 @@ export async function signIn(email: string, password: string) {
     return "Too many attempts. Please try again later.";
   if (error || !data.user)
     return "Unable to sign in. Check your email and password.";
+  // Confirm the directory entry and session identity before issuing dashboard approval.
   const executive = await executiveFor(data.user);
   const { data: claims } = await client.auth.getClaims();
   const sessionId = claims?.claims.session_id;
@@ -43,6 +45,7 @@ export async function signIn(email: string, password: string) {
     await client.auth.signOut({ scope: "local" });
     return "Unable to sign in. Check your email and password.";
   }
+  // Bind approval to the verified session and keep the proof inaccessible to browser scripts.
   store.set(
     proofCookie,
     sessionProof(sessionId, data.user.id, executive.code),
@@ -57,6 +60,7 @@ export async function signIn(email: string, password: string) {
 }
 
 export async function logout() {
+  // Clear dashboard approval even when the external auth client is unavailable.
   (await cookies()).delete(proofCookie);
 
   if (configured()) {

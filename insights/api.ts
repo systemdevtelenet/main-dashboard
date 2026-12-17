@@ -1,8 +1,10 @@
+import { displayFinding } from "./presentation";
 import type { SQL } from "./db";
 import type { Finding } from "./engine";
 import { scopes } from "./metrics";
 import { z } from "zod";
 
+// The client tracks monitoring, analysis and publication separately because each can finish at a different time.
 export type Briefing = {
   status: string;
   checked: string | null;
@@ -19,6 +21,7 @@ const headers = { "Cache-Control": "private, no-store" };
 function send(value: unknown, status = 200) {
   return Response.json(value, { status, headers });
 }
+// Check every attached comparison against the supported scopes before returning a finding.
 function allowed(f: Finding) {
   return (
     scopes.includes(f.evidence.metric.scope) &&
@@ -34,10 +37,12 @@ export async function serve(
   database: () => SQL | null,
 ) {
   try {
+    // Reject unauthenticated reads and review requests before initializing the database.
     const actor = await authenticate();
     if (!actor) return send({ error: "Unauthorized" }, 401);
     const db = database();
     const route = path.join("/");
+    // Allow a fresh installation to display an empty briefing before monitoring is configured.
     if (!db) {
       if (request.method === "GET" && (route === "briefing" || route === "")) {
         return send({
@@ -54,6 +59,7 @@ export async function serve(
       }
       return send({ error: "unconfigured" }, 503);
     }
+    // Manual review requires a same-origin POST and a dedicated request header.
     if (request.method === "POST") {
       if (route !== "reanalyze") return send({}, 404);
       const origin = process.env.APP_ORIGIN || new URL(request.url).origin;
@@ -72,6 +78,7 @@ export async function serve(
         ? send({ accepted: true, requested }, 202)
         : send({ accepted: false }, 429);
     }
+    // Operational status includes recent activity and usage totals without provider message bodies.
     if (route === "status") {
       const runs = (
         await db.query(
@@ -100,6 +107,7 @@ export async function serve(
       ).rows;
       return send({ runs, jobs, requests, usage, events });
     }
+    // Resolve detail, evidence and history requests from the saved finding version.
     if (route !== "briefing" && route !== "") {
       const [id, detail] = path;
       if (
@@ -124,7 +132,8 @@ export async function serve(
             )
           ).rows
             .map((r) => r.finding)
-            .filter(allowed),
+            .filter(allowed)
+            .map(displayFinding),
         );
       return send(
         detail === "evidence"
@@ -133,7 +142,7 @@ export async function serve(
               ...item.finding.related,
               ...(item.finding.contributors ?? []),
             ]
-          : item.finding,
+          : displayFinding(item.finding),
       );
     }
     // The POST only acknowledges a queued review. Follow the manual run
@@ -164,6 +173,7 @@ export async function serve(
             ? "waiting"
             : "completed";
     }
+    // Use the most recent successful run for coverage even if a later attempt failed.
     const run = (
       await db.query<{
         finished: string;
@@ -187,6 +197,7 @@ export async function serve(
  (select max(finished) from ctnp_ai.jobs where state='completed') analyzed,
  (select state='failed' from ctnp_ai.jobs order by due desc limit 1) broken`)
     ).rows[0];
+    // Published rankings and all active findings serve different parts of the dashboard.
     const latest = (
       await db.query<{ body: Finding[]; published: string }>(
         "select body,published from ctnp_ai.briefings order by published desc limit 1",
@@ -198,7 +209,9 @@ export async function serve(
       )
     ).rows
       .map((x) => x.finding)
-      .filter(allowed);
+      .filter(allowed)
+      .map(displayFinding);
+    // Prioritize failed or stale monitoring over normal queue and coverage indicators.
     const payload: Briefing = {
       review,
       status: state.failed
@@ -223,7 +236,7 @@ export async function serve(
       eligible: run?.eligible ?? 0,
       pending: state.pending,
       active,
-      top: latest?.body.filter(allowed) ?? [],
+      top: latest?.body.filter(allowed).map(displayFinding) ?? [],
     };
     return send(payload);
   } catch {

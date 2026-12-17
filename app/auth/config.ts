@@ -1,5 +1,6 @@
 import "server-only";
 
+// Accept a bare HTTPS origin, with HTTP allowed for local development.
 function safeOrigin(value?: string) {
   if (!value || !URL.canParse(value)) return null;
   const url = new URL(value);
@@ -17,6 +18,7 @@ function safeOrigin(value?: string) {
   return null;
 }
 
+// Retain compatibility with projects using the older anonymous key setting.
 export function authKey() {
   return (
     process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
@@ -24,6 +26,7 @@ export function authKey() {
   );
 }
 
+// Reject missing credentials or a server secret configured as the public auth key.
 export function configured() {
   const key = authKey();
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();

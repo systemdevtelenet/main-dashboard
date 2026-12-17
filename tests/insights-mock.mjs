@@ -1,4 +1,5 @@
 import http from "node:http";
+// Build synthetic auth responses for the loopback browser fixture only.
 const encode = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 const user = (email) => ({
   email,
@@ -18,6 +19,7 @@ http
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(data));
     };
+    // Return predictable session claims so the dashboard can exercise its approval flow.
     if (url.pathname === "/auth/v1/token") {
       const { email, password } = JSON.parse(raw);
       if (email !== "sales@example.test" || password !== "CTNP-0012") {
@@ -44,6 +46,7 @@ http
       ).email;
       return send(user(email));
     }
+    // Report queries use a small set of related rows dated in the current Manila month.
     if (url.pathname.startsWith("/rest/v1/") && !url.searchParams.get("or")) {
       const month = new Date(Date.now() + 8 * 3600000)
         .toISOString()
@@ -109,6 +112,7 @@ http
           weeklyTrend: [{ friday: date, statusCounts: counts }],
         },
       }[url.pathname.split("/").at(-1)];
+      // Include the exact row count expected by the application's pagination helper.
       if (Array.isArray(data))
         res.setHeader(
           "Content-Range",
@@ -116,6 +120,7 @@ http
         );
       return send(data);
     }
+    // Directory lookups use the email filter to select a fixture role and position.
     if (url.pathname === "/rest/v1/employees") {
       const name = url.searchParams.get("or").match(/([a-z]+)@/)[1];
       return send([

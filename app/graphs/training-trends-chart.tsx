@@ -7,9 +7,11 @@ import type { Report } from "../data/report";
 
 export default function TrainingTrends({ report }: { report: Report }) {
   const interval = report.period;
+  // The report supplies one rate per dated cohort bucket.
   const data = report.training.trend;
   return (
     <article className="panel flex flex-col p-3 max-sm:p-2.5">
+      {/* Identify the cohort window used for the attrition series. */}
       <div className="mb-1 flex items-start justify-between gap-[10px] max-[1100px]:flex-col max-[1100px]:gap-1">
         <div className="mb-0 flex items-start gap-[6px]">
           <ChartPie
@@ -27,6 +29,7 @@ export default function TrainingTrends({ report }: { report: Report }) {
           </div>
         </div>
       </div>
+      {/* Remount the plot when the interval changes to reset the selected bucket. */}
       <Plot
         key={interval}
         dailyMonth={interval === "Monthly" ? report.month : undefined}

@@ -13,6 +13,7 @@ test(
     skip: process.platform !== "linux",
   },
   async (t) => {
+    // Use a disposable project and home directory so the test cannot reuse a developer's worker.
     const root = await mkdtemp("/tmp/insights-dev-");
     t.after(() => rm(root, { recursive: true, force: true }));
     for (const name of ["node_modules", "database", "insights"])
@@ -48,6 +49,7 @@ test(
       ],
       { cwd: root, env, encoding: "utf8" },
     );
+    // Exercise the actual development launcher after leaving a stale socket on disk.
     const dev = spawn(
       "npm",
       [
@@ -67,6 +69,7 @@ test(
         stdio: "ignore",
       },
     );
+    // Check readiness through the same socket transport used by the web process.
     const db = postgres({ socketDirectory: dir });
     try {
       for (let attempt = 0; attempt < 120; attempt++) {

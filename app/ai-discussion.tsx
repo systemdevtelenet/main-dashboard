@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useTypewriter } from "./use-typewriter";
 import InsightWaves from "./insight-waves";
 
 import { percent, type Report } from "./data/report";
@@ -35,6 +36,7 @@ const dates = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+// Discussion answers come from the selected report. Account matches take priority over topic keywords.
 function reply(question: string, report: Report) {
   const items = observations(report);
   const account = report.accounts.find((a) =>
@@ -63,41 +65,9 @@ function TypedReply({
   active: boolean;
   scrollRef: RefObject<HTMLDivElement | null>;
 }) {
-  const [visibleCharacters, setVisibleCharacters] = useState(0);
+  const visibleCharacters = useTypewriter(text.length, active);
 
-  useEffect(() => {
-    if (!active) return;
-    const motionPreference = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    );
-    let timer: number | undefined;
-
-    function applyMotionPreference() {
-      if (timer !== undefined) window.clearInterval(timer);
-      if (motionPreference.matches) {
-        setVisibleCharacters(text.length);
-      } else {
-        timer = window.setInterval(() => {
-          setVisibleCharacters((current) => {
-            const next = Math.min(current + 2, text.length);
-            if (next === text.length && timer !== undefined) {
-              window.clearInterval(timer);
-              timer = undefined;
-            }
-            return next;
-          });
-        }, 20);
-      }
-    }
-
-    applyMotionPreference();
-    motionPreference.addEventListener("change", applyMotionPreference);
-    return () => {
-      if (timer !== undefined) window.clearInterval(timer);
-      motionPreference.removeEventListener("change", applyMotionPreference);
-    };
-  }, [active, text]);
-
+  // Follow the typing cursor only while the reader is near the bottom of the conversation.
   useEffect(() => {
     const log = scrollRef.current;
     if (
@@ -111,6 +81,7 @@ function TypedReply({
 
   return (
     <>
+      {/* Announce the full reply once while the visible copy appears progressively. */}
       <span className="sr-only">{text}</span>
       <span aria-hidden="true">
         {text.slice(0, visibleCharacters)}
@@ -144,6 +115,7 @@ export default function AiDiscussion({
     if (open && log) log.scrollTop = log.scrollHeight;
   }, [messages, open]);
 
+  // Synchronize React state with the native dialog's focus and dismissal behavior.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -151,6 +123,7 @@ export default function AiDiscussion({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  // Store both sides of the exchange together so each answer retains the report used at submission.
   function ask(text: string) {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -180,12 +153,14 @@ export default function AiDiscussion({
       onClose={onClose}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return;
+        // A backdrop click lands on the dialog element but outside the panel edges.
         const bounds = event.currentTarget.getBoundingClientRect();
         if (event.clientX < bounds.left || event.clientX > bounds.right)
           dialogRef.current?.close();
       }}
       className="discussion fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[560px] flex-col overflow-hidden border-l border-indigo-100 bg-[#f8f9fe] p-0 text-inherit shadow-2xl backdrop:bg-slate-950/40 open:flex"
     >
+      {/* Identify the reporting window before presenting any answers. */}
       <header className="discussion-header relative isolate flex shrink-0 items-center gap-3 overflow-hidden border-b border-indigo-100 p-4 sm:px-6 sm:py-5">
         <InsightWaves />
         <span className="insight-mark shrink-0">
@@ -210,6 +185,7 @@ export default function AiDiscussion({
           <X size={18} aria-hidden="true" />
         </button>
       </header>
+      {/* Offer starter questions until the first exchange. */}
       {!hasMessages && (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 py-7 [@media(max-height:700px)]:py-3">
           <div className="mx-auto my-auto w-full max-w-[400px]">
@@ -255,6 +231,7 @@ export default function AiDiscussion({
           </div>
         </div>
       )}
+      {/* Keep the message log mounted when empty so it can announce incoming replies. */}
       <div
         ref={logRef}
         role="log"
@@ -289,6 +266,7 @@ export default function AiDiscussion({
           </div>
         ))}
       </div>
+      {/* Keep the composer reachable while the conversation scrolls. */}
       <footer className="shrink-0 border-t border-indigo-100 bg-white p-4 sm:px-6">
         {hasMessages && (
           <div
@@ -308,6 +286,7 @@ export default function AiDiscussion({
             ))}
           </div>
         )}
+        {/* Typed questions and starter buttons share the same submission path. */}
         <form
           onSubmit={submit}
           className="flex gap-2 rounded-[15px] border border-slate-200 bg-white p-1.5 shadow-xs focus-within:border-indigo-400 focus-within:ring-3 focus-within:ring-indigo-50"

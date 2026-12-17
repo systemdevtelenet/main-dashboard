@@ -11,6 +11,7 @@ type Ring = {
   widths: string;
 };
 
+// Each ring has its own keyframes for stroke length, rotation offset and thickness.
 const rings: Ring[] = [
   {
     cx: 120,
@@ -53,6 +54,7 @@ const rings: Ring[] = [
 export default function TelenetAiLoader() {
   return (
     <div className="flex flex-col items-center justify-center gap-3" role="status" aria-label="Analyzing">
+      {/* Animate the rings together while the worker prepares the next briefing. */}
       <svg className="size-24 motion-reduce:hidden" viewBox="0 0 240 240" aria-hidden="true">
         {rings.map((ring) => (
           <circle
@@ -73,6 +75,7 @@ export default function TelenetAiLoader() {
           </circle>
         ))}
       </svg>
+      {/* The static artwork preserves the loading state for users who reduce motion. */}
       <svg className="hidden size-24 motion-reduce:block" viewBox="0 0 240 240" aria-hidden="true">
         <circle cx="120" cy="120" r="105" fill="none" stroke="#f42f25" strokeWidth="20" strokeDasharray="60 600" strokeLinecap="round" />
         <circle cx="120" cy="120" r="35" fill="none" stroke="#f49725" strokeWidth="20" strokeDasharray="20 200" strokeLinecap="round" />

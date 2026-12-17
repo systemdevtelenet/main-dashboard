@@ -17,6 +17,7 @@ export type Series = {
 };
 const ink = (item: Series, i: number) =>
   item.color ?? colors[i % colors.length];
+// Store visibility by series name so legend choices survive a reorder.
 export function useVisibleSeries(series: Series[], target?: number) {
   const [hidden, setHidden] = useState<string[]>([]);
   const visible = series.filter((s) => !hidden.includes(s.name));
@@ -28,6 +29,7 @@ export function useVisibleSeries(series: Series[], target?: number) {
     );
   }
 
+  // Build the legend from all series, including those the user may want to restore.
   const legend = series.length ? (
     <div className="ml-auto flex flex-wrap items-center gap-x-2 self-center text-xs text-slate-600">
       {target !== undefined && (
@@ -80,6 +82,7 @@ export function Plot({
   paddingBelowMin?: number;
   empty?: string;
 }) {
+  // Scope SVG references to this plot when several charts share the page.
   const id = useId();
   const [active, setActive] = useState<number | null>(null);
   const values = series.flatMap((s) =>
@@ -91,6 +94,7 @@ export function Plot({
         {empty}
       </div>
     );
+  // A padded lower bound magnifies small score changes without extending below zero.
   const min =
     paddingBelowMin === undefined
       ? 0
@@ -101,12 +105,14 @@ export function Plot({
     (_, i) => min + ((max - min) * i) / 5,
   );
   const y = (v: number) => 175 - ((v - min) * 150) / (max - min);
+  // Bars occupy bucket centers. Lines span the first and last positions of the axis.
   const width = 455 / labels.length;
   const x = (i: number) =>
     bars || labels.length === 1
       ? 38 + width * (i + 0.5)
       : 38 + (i * 455) / (labels.length - 1);
   const barWidth = (width * 0.8) / series.length;
+  // Thin long labels more aggressively while keeping all buckets available for inspection.
   const skip = Math.ceil(
     labels.length / (labels.some((label) => label.length > 5) ? 7 : 12),
   );
@@ -120,6 +126,7 @@ export function Plot({
       role="img"
       aria-label={title}
     >
+      {/* Describe missing buckets even when the line connects across gaps. */}
       <desc>
         {series
           .map(
@@ -135,6 +142,7 @@ export function Plot({
           )
           .join(". ")}
       </desc>
+      {/* Draw the horizontal grid before the data so the series remain legible. */}
       {ticks.map((tick, i) => (
         <g key={i}>
           <line
@@ -151,6 +159,7 @@ export function Plot({
           </text>
         </g>
       ))}
+      {/* Reserve space for the last label even when intermediate labels are skipped. */}
       {labels.map((label, i) => {
         const major =
           i === labels.length - 1 ||
@@ -181,11 +190,13 @@ export function Plot({
           </g>
         );
       })}
+      {/* Each series builds its own path and color within the shared coordinate system. */}
       {series.map((s, j) => {
         const color = ink(s, j);
         const points = s.values.flatMap((value, index) =>
           value === null ? [] : [{ index, value }],
         );
+        // Start a new path after missing values unless the caller explicitly connects gaps.
         const line = points
           .map(({ index, value }, i) => {
             const connected =
@@ -200,6 +211,7 @@ export function Plot({
           .join(" ");
         return (
           <g key={s.name} className={bars ? "qa-bars" : "qa-line"}>
+            {/* Limit the area fill to one series so overlapping fills cannot obscure comparisons. */}
             {!bars && area && series.length === 1 && (
               <>
                 <defs>
@@ -231,6 +243,7 @@ export function Plot({
                 strokeLinecap="round"
               />
             )}
+            {/* Draw isolated scores as short marks so a lone observation remains visible. */}
             {s.values.map((v, i) => {
               if (
                 v === null ||
@@ -272,6 +285,7 @@ export function Plot({
           </g>
         );
       })}
+      {/* Only draw the benchmark when it falls inside the displayed scale. */}
       {target !== undefined && target >= min && target <= max && (
         <line
           x1="38"
@@ -297,6 +311,7 @@ export function Plot({
     </svg>
   );
 
+  // Convert screen coordinates to a bucket using the same spacing rules as the SVG.
   function selectBucket(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const ratio = (event.clientX - bounds.left) / bounds.width;
@@ -305,6 +320,7 @@ export function Plot({
       : Math.round(ratio * (labels.length - 1));
     setActive(Math.max(0, Math.min(labels.length - 1, bucketIndex)));
   }
+  // Clamp the previous selection when the next report has fewer buckets.
   const index = Math.min(active ?? 0, labels.length - 1);
   const heading = dailyMonth
     ? new Date(
@@ -318,6 +334,7 @@ export function Plot({
       })
     : labels[index];
   const unavailable = percent ? "No scores" : "No records";
+  // Build both the tooltip and its accessible text from the selected bucket.
   const details = series.flatMap((s, j) => {
     const score = s.values[index];
     return score == null
@@ -339,6 +356,7 @@ export function Plot({
       className={dailyMonth ? "qa-daily relative mt-auto" : "relative mt-auto"}
     >
       {plot}
+      {/* A transparent slider handles keyboard, pointer and touch input over the plotting area. */}
       <div
         className="absolute cursor-crosshair rounded focus-visible:outline-blue-500"
         style={{
@@ -377,6 +395,7 @@ export function Plot({
           }
         }}
       >
+        {/* Place the tooltip opposite the selected point to keep the data visible. */}
         {active !== null && (
           <div
             className="pointer-events-none absolute top-1 z-10 min-w-36 rounded-lg bg-slate-900/95 px-3 py-2 text-xs text-white shadow-lg"

@@ -16,12 +16,14 @@ async function main() {
   )
     throw Error("configuration");
   const c = config.parse(JSON.parse(env.INSIGHTS_CONFIG ?? "{}"));
+  // The local model setting opts into analysis unless AI was explicitly disabled.
   if (local) {
     c.model = env.INSIGHTS_LOCAL_MODEL?.trim() || "";
     c.strongModel = "";
     env.INSIGHTS_AI_ENABLED =
       c.model && env.INSIGHTS_AI_ENABLED !== "false" ? "true" : "false";
   }
+  // Continue collecting measurements when the requested provider is missing credentials or a model.
   if (env.INSIGHTS_AI_ENABLED === "true" && (!env.GROQ_API_KEY || !c.model)) {
     env.INSIGHTS_AI_ENABLED = "false";
     console.error(
@@ -42,6 +44,7 @@ async function main() {
         }),
     },
   });
+  // Interrupt the idle wait on shutdown and let the current cycle finish before closing storage.
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"])
     process.on(signal, () => {
@@ -52,6 +55,7 @@ async function main() {
       const correlation = randomUUID();
       const tick = Date.now();
       try {
+        // The scheduler decides whether this tick needs a source read and how much history to reload.
         const result = await monitor(
           db,
           c,
@@ -66,6 +70,7 @@ async function main() {
             ),
         );
         if (result) console.log(JSON.stringify({ correlation, ...result }));
+        // Pending analysis can run even when the next monitoring check is not due yet.
         if (env.INSIGHTS_AI_ENABLED === "true") {
           const job = await processJobs(db, c, new Date().toISOString(), groq);
           if (job) console.log(JSON.stringify({ correlation, ...job }));
@@ -74,6 +79,7 @@ async function main() {
         console.error(JSON.stringify({ correlation, error: "cycle_failed" }));
       }
       if (process.argv.includes("--once")) break;
+      // Subtract processing time so short cycles keep the same polling cadence.
       await sleep(Math.max(0, 15000 - (Date.now() - tick)), undefined, {
         signal: stop.signal,
       }).catch((error) => {
@@ -85,6 +91,7 @@ async function main() {
   }
 }
 main().catch((error) => {
+  // Development startup may find an existing worker already serving this project.
   if (process.argv.includes("--if-needed") && error.code === "EADDRINUSE") {
     console.log("AI Insights local worker already running.");
     return;

@@ -18,6 +18,7 @@ const areas = [
 
 export function coverageSummary(warnings: string[]) {
   if (!warnings.length) return "";
+  // Collapse repeated warnings into a single mention of each affected reporting area.
   const affected = new Set(
     warnings.map(
       (warning) =>
@@ -25,6 +26,7 @@ export function coverageSummary(warnings: string[]) {
         "other sources",
     ),
   );
+  // Keep the message generic if no warning identifies a known source.
   if (affected.size === 1 && affected.has("other sources")) {
     return "Some data could not be verified.";
   }

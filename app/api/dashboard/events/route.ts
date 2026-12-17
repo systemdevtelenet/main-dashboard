@@ -17,9 +17,11 @@ export async function GET(request: Request) {
         if (!closed)
           controller.enqueue(new TextEncoder().encode(message + "\n\n"));
       };
+      // Heartbeats keep the connection active. Periodic renewal takes the next request through authorization.
       const heartbeat = setInterval(() => send(": heartbeat"), 15000);
       const renewal = setTimeout(() => stop(), 240000);
       const abort = () => stop();
+      // Disconnect, cancellation and timeout can race, so release subscriptions only once.
       stop = (cancelled = false) => {
         if (closed) return;
         closed = true;
@@ -30,6 +32,7 @@ export async function GET(request: Request) {
         if (!cancelled) controller.close();
       };
       request.signal.addEventListener("abort", abort, { once: true });
+      // Convert source changes into a generic refresh event without forwarding the changed row.
       for (const table of [
         "employees",
         "statuses",

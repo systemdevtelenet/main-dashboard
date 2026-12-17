@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { limitation, validate, shift, type Evidence } from "./metrics";
 export const hash = (input: unknown) =>
   createHash("sha256").update(JSON.stringify(input)).digest("hex");
+// Track each metric independently for the organization and each supported account.
 export const issueKey = (e: Evidence) => e.metric.key + "/" + e.metric.scope;
 export type State =
   | "ACTIVE"
@@ -51,6 +52,7 @@ export const defaultWeights = {
   cross: 10,
   novelty: 10,
 };
+// Require seven consecutive valid daily readings before testing for one-way movement.
 function trend(e: Evidence) {
   const v = e.trend;
   if (
@@ -70,11 +72,13 @@ function trend(e: Evidence) {
   )
     return 0;
   const diff = v[6].value! - v[0].value!;
+  // A sustained trend can qualify below the normal change threshold.
   return Math.abs(diff) >= e.metric.threshold * 0.75 &&
     v.slice(1).every((r, i) => (r.value! - v[i].value!) * Math.sign(diff) > 0)
     ? diff
     : 0;
 }
+// Combine magnitude, urgency and context with age. Reserve the maximum score for critical events.
 export function rank(s: Signal, at: string, weights = defaultWeights) {
   const age = Math.max(0, (Date.parse(at) - Date.parse(s.detected)) / 86400000);
   const magnitude = Math.min(100, s.magnitude * 32);
@@ -102,12 +106,14 @@ export function detect(
   const m = e.metric,
     v = e.now.value!,
     b = e.base.value!;
+  // Normalize favorable movement across metrics where either higher or lower values are preferable.
   const sign = m.direction === "lower" ? -1 : 1;
   const delta = Number((v - b).toFixed(3)),
     drift = trend(e);
   const breach = m.target != null && sign * (v - m.target) < 0;
   const crossing = m.target != null && breach !== sign * (b - m.target) < 0;
   const critical = m.critical != null && sign * (v - m.critical) <= 0;
+  // Compare the latest reading to the last published value while retaining the original recovery baseline.
   const prior = previous?.state === "ARCHIVED" ? undefined : previous;
   const old = prior?.evidence.now.value ?? b;
   const change = (v - old) * sign;
@@ -117,6 +123,7 @@ export function detect(
     m.direction === "neutral" ? null : (drift || delta) * sign > 0;
   let state: State = "ACTIVE";
   let reason = drift ? "Sustained trend" : "Window change";
+  // Target and critical checks can trigger even when the period-to-period movement is small.
   if (critical || breach) {
     reason = critical ? "Critical threshold" : "Target breach";
     favorable = false;
@@ -124,6 +131,7 @@ export function detect(
     reason = "Target reached";
     favorable = true;
   }
+  // An open concern can improve without returning all the way to its recovery boundary.
   if (unresolved) {
     const recovered =
       !critical &&
@@ -150,6 +158,7 @@ export function detect(
     !critical
   )
     return null;
+  // Suppress minor repeats of published developments and stable recoveries.
   if (
     prior &&
     state === "ACTIVE" &&
@@ -191,6 +200,7 @@ export function detect(
   signal.priority = rank(signal, at);
   return signal;
 }
+// Attach overlapping developments from different domains and sources within the same scope.
 export function correlate(
   events: Signal[],
   at: string,
@@ -215,6 +225,7 @@ export function correlate(
     event.priority = rank(event, at, weights);
   }
 }
+// Recalculate priority at publication time so older findings lose novelty.
 export function order(
   items: Finding[],
   previous: string[],
@@ -226,6 +237,7 @@ export function order(
     .map((f) => ({ ...f, priority: rank(f, at, weights) }))
     .sort((a, b) => b.priority - a.priority || a.issue.localeCompare(b.issue));
   const leader = ranked.findIndex((f) => f.issue === previous[0]);
+  // Retain a close incumbent leader unless a critical finding takes precedence.
   if (
     leader > 0 &&
     !ranked[0].critical &&

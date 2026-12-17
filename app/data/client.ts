@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
+// Keep privileged report reads on the server, independent of the browser's sign-in session.
 export function serverDatabase() {
   return createClient(
     process.env.SUPABASE_URL!,

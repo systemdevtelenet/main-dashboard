@@ -2,12 +2,14 @@ import { configured } from "./app/auth/config";
 import { NextResponse, type NextRequest } from "next/server";
 import { sessionClient } from "./app/auth/session";
 
+// Refresh session cookies here. Protected pages and API handlers check executive access separately.
 export async function proxy(request: NextRequest) {
   if (!configured()) return NextResponse.next();
   let response = NextResponse.next({ request });
   const client = sessionClient({
     getAll: () => request.cookies.getAll(),
     setAll(changes, headers) {
+      // Make refreshed cookies available both to this request and to the next browser request.
       for (const { name, value } of changes) request.cookies.set(name, value);
       response = NextResponse.next({ request });
       for (const { name, value, options } of changes)
@@ -21,6 +23,7 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+// Limit session processing to the sign-in, dashboard and reporting routes.
 export const config = {
   matcher: [
     "/",

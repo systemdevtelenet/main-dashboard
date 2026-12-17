@@ -4,6 +4,7 @@ import { Plot, useVisibleSeries } from "./plot";
 
 export default function OnboardOffboardChart({ report }: { report: Report }) {
   const { movement, missingHires } = report;
+  // Both series use the same time buckets so filtering a series preserves the date axis.
   const { legend, visible } = useVisibleSeries([
     {
       name: "Offboarding",
@@ -18,6 +19,7 @@ export default function OnboardOffboardChart({ report }: { report: Report }) {
   ]);
   return (
     <article className="panel flex flex-col p-3 max-sm:p-2.5">
+      {/* The subtitle explains why the hire count can differ from the roster. */}
       <div className="mb-1 flex flex-wrap items-start gap-1.5">
         <ChartNoAxesCombined
           size={17}
@@ -36,6 +38,7 @@ export default function OnboardOffboardChart({ report }: { report: Report }) {
         </div>
         {legend}
       </div>
+      {/* Daily labels need a month to reconstruct full dates for the tooltip. */}
       <Plot
         title={report.period + " hires and company exits"}
         dailyMonth={report.period === "Monthly" ? report.month : undefined}

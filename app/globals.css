@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+/* Shared typography and traffic light colors used by the dashboard and chart legends. */
 @theme {
   --font-sans: "Inter Variable", Arial, sans-serif;
   --color-okay: #16b589;
@@ -7,6 +8,7 @@
   --color-exit: #f46570;
 }
 
+/* Base typography, interaction states and table defaults shared across pages. */
 @layer base {
   body {
     background: #f5f7fb;
@@ -59,6 +61,7 @@
   }
 }
 
+/* Shared button and select shells keep icons aligned with their labels. */
 .control {
   display: inline-flex;
   align-items: center;
@@ -88,6 +91,7 @@
   outline: 2px solid #4276eb;
   outline-offset: 2px;
 }
+/* Stretch the native select over its wrapper so the entire control is clickable. */
 .control:has(select) {
   padding: 0;
 }
@@ -129,6 +133,7 @@
 .discuss:hover {
   background: #493cc1;
 }
+/* Common dashboard surfaces and status badges. */
 .panel {
   min-width: 0;
   background: white;
@@ -178,16 +183,57 @@
 [aria-label="Traffic light legend"] i {
   margin: 0 6px 1px 0;
 }
+/* The card owns the spacing used by both its content and its full-width header. */
 .insights {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   margin-top: 20px;
   --insight-x: 24px;
-  padding: 18px var(--insight-x);
+  padding: 0 var(--insight-x) 16px;
   border-color: #d9dcfc;
 }
-.insights,
+/* Extend the header through the side padding and clip the decorative waves to it. */
+.insight-header {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-inline: calc(-1 * var(--insight-x));
+  padding: 15px var(--insight-x);
+  border-bottom: 1px solid #e5e6fb;
+}
+.insight-header .waves {
+  top: -46%;
+  width: 70%;
+  height: 190%;
+  mask-image: linear-gradient(90deg, transparent, #000 58%, transparent);
+}
+/* Separate the recommended action from the evidence and numeric comparisons. */
+.insight-action {
+  background: linear-gradient(105deg, #efefff, #f7f8ff);
+  border-left: 3px solid #7665ee;
+}
+.insight-metrics {
+  background: linear-gradient(125deg, #fbfcff, #f4f4ff);
+  box-shadow: 0 3px 10px #4338ca07;
+}
+.metric-comparison + .metric-comparison {
+  margin-top: 17px;
+  padding-top: 17px;
+  border-top: 1px solid #dfe2f5;
+}
+/* Current and previous readings share the label, bar and value columns. */
+.metric-bars {
+  display: grid;
+  grid-template-columns: auto minmax(20px,1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+.metric-fill {
+  background: linear-gradient(90deg, #8073ff, #5142d5);
+}
+/* The briefing and discussion dialog share the same gradient and animated ribbon. */
+.insight-header,
 .discussion-header {
   background: linear-gradient(110deg, #ffffff 4%, #f7f8ff 48%, #efedff);
 }
@@ -214,6 +260,7 @@
   background: linear-gradient(135deg, #837afb, #5143d9);
   box-shadow: 0 3px 7px #5145bd24;
 }
+/* Monitoring status uses its own palette, independent of account health. */
 .insight-status {
   display: inline-flex;
   align-items: center;
@@ -250,6 +297,7 @@
   background: #fff1f4;
   border-color: #fed5df;
 }
+/* Header actions and their pressed, keyboard focus and compact mobile states. */
 .insight-actions .control {
   height: 36px;
   border-radius: 10px;
@@ -262,7 +310,10 @@
 .insight-actions .discuss[aria-expanded="true"] {
   background: #4035b7;
 }
+/* Keep the data check and model analysis times visually distinct from the response. */
 .insight-footer {
+  border-top: 1px solid #e8eaf3;
+  padding-top: 13px;
   margin-top: 14px;
   font-size: 12px;
   color: #5c6981;
@@ -285,26 +336,36 @@
   }
 }
 
+/* The loading region occupies the full card width during initial reads and manual reviews. */
 .insight-loader {
   display: grid;
   place-items: center;
   min-height: 132px;
 }
-.insight-loader.compact-loader {
-  margin-top: 8px;
-  min-height: 32px;
-  justify-content: start;
+/* Offset the caret's width so the typewriter does not shift line breaks. */
+.insight-caret::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-right: -2px;
+  vertical-align: -0.12em;
+  background: #5547d9;
 }
-.insight-loader.compact-loader > div {
-  flex-direction: row;
-  gap: 8px;
+/* Stack analysis and metrics by default, then reserve a separate column on wide screens. */
+.insight-layout {
+  display: grid;
+  gap: 16px;
+  align-items: start;
 }
-.insight-loader.compact-loader svg {
-  width: 32px;
-  height: 32px;
+@media (min-width: 960px) {
+  .insight-layout {
+    grid-template-columns: minmax(0, 13fr) minmax(330px, 7fr);
+    gap: clamp(24px, 3vw, 60px);
+  }
 }
-.insight-copy {
-  max-width: 850px;
+.insight-copy p {
+  max-width: 100ch;
 }
 @keyframes insight-appear {
   from { opacity: 0; transform: translateY(3px); }
@@ -329,7 +390,16 @@
   }
 }
 
+/* Keep the final layout visible when the user requests reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
+  .metric-fill {
+    transform-origin: left;
+    animation: metric-in 500ms ease-out both;
+  }
+  @keyframes metric-in {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
   .insight-copy {
     animation: insight-appear 220ms ease-out;
   }
@@ -362,6 +432,7 @@
   }
 }
 
+/* Pin the account name while the remaining columns scroll horizontally. */
 @media (max-width: 920px) {
   .account-table th:first-child {
     position: sticky;
@@ -375,6 +446,7 @@
     background: #f7faff;
   }
 }
+/* Size the donut and table relative to their panel, including in split dashboard layouts. */
 .breakdown {
   container-type: inline-size;
   display: flex;
@@ -419,6 +491,7 @@
   .account-table .status { padding-inline: 7px; }
 }
 
+/* The SVG scales with the panel while axis labels retain tabular numerals. */
 .qa-plot {
   display: block;
   width: 100%;
@@ -432,6 +505,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Stagger alternate daily labels when a full month must fit in a narrow chart. */
 .qa-daily { container-type: inline-size; }
 .qa-daily .qa-plot text { font-size: 9px; }
 @container (max-width: 550px) {
@@ -456,6 +530,7 @@
   to { transform: scaleY(1); }
 }
 
+/* Prevent the page behind the open discussion dialog from scrolling. */
 body:has(.discussion[open]) {
   overflow: hidden;
 }

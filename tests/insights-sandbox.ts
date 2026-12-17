@@ -11,6 +11,7 @@ import {
 import { configure, shift } from "../insights/metrics";
 import type { Store } from "../insights/db";
 async function run() {
+  // Give the browser app a disposable analytics store with the same schema as the worker.
   const pg = await PGlite.create();
   await pg.exec(readFileSync("database/ai-insights.sql", "utf8"));
   const server = new PGLiteSocketServer({
@@ -21,6 +22,7 @@ async function run() {
   await server.start();
   const db = pg as unknown as Store;
   const c = config.parse({ model: "fixture", debounce: 0, cooldown: 0 });
+  // Echo the requested event and evidence IDs through a deterministic provider response.
   const provider: Provider = async (messages) => ({
     output: {
       schema_version: "1.0",
@@ -40,6 +42,7 @@ async function run() {
     outputTokens: 100,
   });
   let recovered = false;
+  // Keep the account comparison stable while the organization attendance result changes.
   async function cycle() {
     const at = new Date().toISOString();
     await monitor(
@@ -79,6 +82,7 @@ async function run() {
   }
   await cycle();
   console.log("Ready. Send SIGUSR2 for a simulated recovery.");
+  // The browser test controls publication so it can inspect the loading state first.
   process.on("SIGUSR2", () => {
     recovered = true;
     void cycle();

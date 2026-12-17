@@ -1,5 +1,6 @@
 export const periods = ["Weekly", "Monthly", "Quarterly", "Yearly"] as const;
 export type Period = (typeof periods)[number];
+// Quarterly and yearly views cover a calendar year with different bucket sizes.
 export const isAnnual = (period: Period) =>
   period === "Quarterly" || period === "Yearly";
 export const yearOptions = 5;
@@ -8,6 +9,7 @@ export type Account = {
   account_code: string;
   is_active: boolean;
 };
+// These projections describe the rows needed to compute the report before aggregation.
 export type Sources = {
   accounts: Account[];
   employees: {
@@ -75,9 +77,11 @@ const months = [
   "Dec",
 ];
 const pad = (n: number) => String(n).padStart(2, "0");
+// Convert the instant to the Manila calendar day before taking its date portion.
 export function manilaDay(date = new Date()) {
   return new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 10);
 }
+// Anchor month arithmetic on day one so shorter months cannot overflow.
 export function shiftMonth(month: string, offset: number) {
   const date = new Date(month + "-01T00:00:00Z");
   date.setUTCMonth(date.getUTCMonth() + offset);
@@ -88,6 +92,7 @@ function monthEnd(month: string) {
     .toISOString()
     .slice(0, 10);
 }
+// Clip the current interval to today while retaining the full span of completed periods.
 export function windowFor(
   month: string,
   today: string,
@@ -103,6 +108,7 @@ export function monthLabel(month: string) {
   return months[Number(month.slice(5, 7)) - 1] + " " + month.slice(0, 4);
 }
 
+// An absent denominator is displayed as missing data, distinct from a measured zero.
 export function percentage(n: number, d: number) {
   return d ? Number(((100 * n) / d).toFixed(2)) : null;
 }
@@ -118,6 +124,7 @@ function counts(values: string[]) {
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
+// Table segments and chart series depend on this order of Okay, Shaky and exit counts.
 export function signals(entries: Sources["traffic"]) {
   const result = [0, 0, 0];
   for (const { value } of entries) {
@@ -128,10 +135,12 @@ export function signals(entries: Sources["traffic"]) {
   }
   return result;
 }
+// Preserve date-only fields and convert timestamps to the local business day.
 export function dateOf(value: string | null) {
   if (!value) return "";
   return value.length === 10 ? value : manilaDay(new Date(value));
 }
+// A single bucket sequence keeps dates aligned across charts, including future gaps.
 function intervals(period: Period, month: string) {
   if (isAnnual(period)) {
     const span = period === "Quarterly" ? 3 : 1;
@@ -156,6 +165,7 @@ function intervals(period: Period, month: string) {
   });
 }
 
+// Estimate historical membership using dated records and retain employees whose hire date is unknown.
 function rosterAt(src: Sources, end: string, today: string) {
   const employees = src.employees.filter(
     (e) => !e.hire_date || e.hire_date <= end,
@@ -165,6 +175,7 @@ function rosterAt(src: Sources, end: string, today: string) {
     // Prefer the last known status at cutoff or roll back the first later change.
     const changes = new Map<number, { date: string; status: string }>();
     const future = new Map<number, { date: string; status: string }>();
+    // Only company exits change employment status across the entire organization.
     for (const event of src.events) {
       if (
         event.employee_id == null ||
@@ -179,6 +190,7 @@ function rosterAt(src: Sources, end: string, today: string) {
       if (date > end && date < (future.get(id)?.date ?? "9999"))
         future.set(id, { date, status: "Active" });
     }
+    // Explicit status history can refine the status inferred from separation events.
     for (const h of src.history) {
       const date = h.effective_date;
       if (date > today) continue;
@@ -195,6 +207,7 @@ function rosterAt(src: Sources, end: string, today: string) {
       )
         future.set(h.employee_id, { date, status: h.from_status });
     }
+    // Ignore a status that predates the employee's recorded hire.
     for (const e of employees) {
       const last = changes.get(e.id);
       const next = future.get(e.id);
@@ -208,6 +221,7 @@ function rosterAt(src: Sources, end: string, today: string) {
       .filter((e) => statuses.get(e.id)?.trim().toLowerCase() === "active")
       .map((e) => e.id),
   );
+  // Count a trainee once even when multiple enrollments overlap the cutoff.
   const trainees = new Set(
     src.training
       .filter((t) => {
@@ -233,6 +247,7 @@ const attendanceLabels: Record<string, string> = {
   SL: "Sick leave",
   HOL: "Holiday",
 };
+// Assemble one report from cutoff headcounts and events inside the selected range.
 export function buildReport(
   src: Sources,
   today: string,
@@ -254,6 +269,7 @@ export function buildReport(
     to: dateOf(a.effective_to),
   }));
   const clientIds = new Set(src.accounts.map((a) => a.account_id));
+  // Attribute a check-in only when the employee was assigned to that account on the assessment date.
   const checksInRange = src.traffic.filter(
     (t) =>
       clientIds.has(t.account_id) &&
@@ -266,6 +282,7 @@ export function buildReport(
           (!a.to || a.to >= t.assessment_date),
       ),
   );
+  // Keep inactive accounts in historical comparisons when they have scored evaluations.
   const accounts = src.accounts
     .filter(
       (a) => a.is_active || scores.some((s) => s.account_id === a.account_id),
@@ -273,6 +290,7 @@ export function buildReport(
     .sort((a, b) => a.account_code.localeCompare(b.account_code));
   const rows = accounts.map(({ account_id: id, account_code: name }) => {
     const roster = assignments.filter((a) => a.account_id === id);
+    // Deduplicate active employees across overlapping assignments at the cutoff.
     const current = new Set(
       roster
         .filter(
@@ -283,11 +301,13 @@ export function buildReport(
         )
         .map((a) => a.employee_id),
     );
+    // Account attrition includes transfers out of the account or line of business.
     const departures = events.filter(
       (e) =>
         e.from_account_id === id &&
         ["company", "account", "lob"].includes(e.exit_scope),
     ).length;
+    // Match attendance to the assignment on each workday and exclude rest and leave codes.
     const days = logs.filter(
       (l) =>
         ["P", "L", "U", "A"].includes(l.status) &&
@@ -303,6 +323,7 @@ export function buildReport(
     );
     const traffic = signals(checksInRange.filter((t) => t.account_id === id));
     const checks = traffic.reduce((a, b) => a + b, 0);
+    // Exit statuses take precedence over Shaky. No check-ins leave health unclassified.
     const health = traffic[2]
       ? "Critical"
       : traffic[1]
@@ -324,6 +345,7 @@ export function buildReport(
       assigned: current.size,
     };
   });
+  // Reuse calendar boundaries for workforce movement, QA, traffic and training.
   const buckets = intervals(period, month);
   const movement = buckets.map(({ label, from, to }) => ({
     label,
@@ -340,6 +362,7 @@ export function buildReport(
             (e) => e.separation_date >= from && e.separation_date <= to,
           ).length,
   }));
+  // Group scores once so organization and account averages use identical time boundaries.
   const groupedScores = buckets.map(({ from, to }) =>
     scores.filter((s) => s.evaluation_date >= from && s.evaluation_date <= to),
   );
@@ -358,6 +381,7 @@ export function buildReport(
       .filter((a) => scores.some((s) => s.account_id === a.account_id))
       .map((a) => ({ name: a.account_code, values: averages(a.account_id) })),
   };
+  // Choose participating accounts once to keep their series positions stable across buckets.
   const checkedAccounts = accounts.filter((_, i) => rows[i].checks > 0);
   const trafficTrend = buckets.map(({ label, from, to }) => {
     const entries = checksInRange.filter(
@@ -365,6 +389,7 @@ export function buildReport(
     );
     return {
       label,
+      // Distinguish future periods from elapsed periods with no saved check-ins.
       values: from > end ? [null, null, null] : signals(entries),
       accounts: checkedAccounts.map(({ account_id, account_code }) => ({
         name: account_code,
@@ -375,6 +400,7 @@ export function buildReport(
       })),
     };
   });
+  // Training trends require a dated cohort with a known outcome or status.
   const dated = src.training.flatMap((t) => {
     const date = t.started_on || t.batch?.starts_on;
     return date && inRange(date) && t.status && t.status !== "UNKNOWN"
@@ -387,6 +413,7 @@ export function buildReport(
       const losses = cohort.filter((t) =>
         /\b(EOC|AWOL)\b/i.test(t.status),
       ).length;
+      // The denominator averages the cohort size before and after losses.
       return { label, rate: percentage(losses, cohort.length - losses / 2) };
     });
   }

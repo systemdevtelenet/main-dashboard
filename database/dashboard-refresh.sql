@@ -5,6 +5,7 @@ set local lock_timeout = '3s';
 create schema if not exists dashboard_private;
 revoke all on schema dashboard_private from public, anon, authenticated;
 
+-- Emit an empty private signal. The browser fetches the authorized report separately.
 create or replace function dashboard_private.notify_report_change()
 returns trigger
 language plpgsql
@@ -22,6 +23,7 @@ end;
 $$;
 revoke all on function dashboard_private.notify_report_change() from public, anon, authenticated;
 
+-- Notify once per statement, even when a bulk operation changes many rows.
 do $$
 declare
   source regclass;

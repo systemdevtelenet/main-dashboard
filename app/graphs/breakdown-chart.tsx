@@ -14,6 +14,7 @@ export default function BreakdownChart({
   rows,
 }: BreakdownProps) {
   const total = rows.reduce((sum, row) => sum + row.count, 0);
+  // Accumulate percentage boundaries so adjacent slices meet at the same angle.
   let end = 0;
   const segments: string[] = [];
   for (const { color, count } of rows) {
@@ -29,12 +30,14 @@ export default function BreakdownChart({
         {title}
       </h2>
       {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
+      {/* Skip the percentage table when there is no denominator. */}
       {!total ? (
         <p className="grid flex-1 min-h-36 place-items-center text-sm text-slate-500">
           No records for this period
         </p>
       ) : (
         <div className="breakdown">
+          {/* The center count and the slice sizes share the same total. */}
           <div
             className="donut"
             style={{ background: `conic-gradient(${segments.join(",")})` }}
@@ -46,6 +49,7 @@ export default function BreakdownChart({
               <span className="text-[11px] text-slate-500">{unit}</span>
             </div>
           </div>
+          {/* Provide exact counts and shares alongside the color-based visualization. */}
           <table aria-label={title}>
             <thead>
               <tr>

@@ -20,7 +20,9 @@ import {
   type Signal,
   type Finding,
 } from "./engine";
+import { overviewIssue, overviewKey, overviewSignal } from "./overview";
 import { reason, type Completion, type Context } from "./reasoning";
+// Validate worker settings once so scheduling, ranking and provider budgets share the same defaults.
 export const config = z
   .object({
     zone: z.string().default("Asia/Manila"),
@@ -66,6 +68,7 @@ export const config = z
   })
   .strict();
 export type Config = z.infer<typeof config>;
+// Use the configured business time zone for both schedule boundaries and snapshot dates.
 export function local(at: string, c: Config) {
   const stamp = new Intl.DateTimeFormat("sv-SE", {
     year: "numeric",
@@ -81,6 +84,7 @@ export function local(at: string, c: Config) {
 const add = (at: string, seconds: number) =>
   new Date(Date.parse(at) + seconds * 1000).toISOString();
 const stringify = JSON.stringify;
+// Serialize worker decisions inside the transaction that commits them.
 const lock = async (tx: SQL) => {
   await tx.query("select pg_advisory_xact_lock(98901423)");
 };
@@ -91,6 +95,7 @@ export type Reader = (
   clock: string,
   full: boolean,
 ) => Promise<Sample>;
+// Combine calendar boundaries crossed since the last successful check into one set of run tags.
 export function schedule(at: string, previous: string | undefined, c: Config) {
   const { day, clock } = local(at, c),
     prior = previous ? local(previous, c) : null;
@@ -116,6 +121,7 @@ export function schedule(at: string, previous: string | undefined, c: Config) {
   if (!prior || prior.day.slice(0, 7) !== day.slice(0, 7)) due.push("monthly");
   return due;
 }
+// Claim a monitoring run before reading sources so competing workers can see work in progress.
 async function begin(db: Store, c: Config, at: string, force: boolean) {
   return db.transaction(async (tx) => {
     await lock(tx);
@@ -126,7 +132,9 @@ async function begin(db: Store, c: Config, at: string, force: boolean) {
       elapsed = last
         ? (Date.parse(at) - new Date(last.started).getTime()) / 1000
         : Infinity;
+    // A recent in-progress run retains its lease. Older attempts can be marked failed.
     if (last?.state === "processing" && elapsed < 240) return;
+    // Manual requests are immediately eligible. Change notifications wait for the debounce interval.
     const wake = await tx.query<{ kind: string }>(
       "select kind from ctnp_ai.wakeups where kind='manual' or requested <= $1::timestamptz",
       [add(at, -c.debounce)],
@@ -141,6 +149,7 @@ async function begin(db: Store, c: Config, at: string, force: boolean) {
       previous ? new Date(previous).toISOString() : undefined,
       c,
     );
+    // Ordinary monitoring waits five minutes unless a wakeup, forced run or scheduled review is due.
     if (
       !force &&
       !wake.rows.length &&
@@ -148,6 +157,7 @@ async function begin(db: Store, c: Config, at: string, force: boolean) {
       (due.length === 1 || last?.state === "failed")
     )
       return;
+    // Consume the selected wakeups in the same transaction that records the new run.
     if (wake.rows.length)
       await tx.query("delete from ctnp_ai.wakeups where kind=any($1::text[])", [
         wake.rows.map((w) => w.kind),
@@ -165,6 +175,7 @@ async function begin(db: Store, c: Config, at: string, force: boolean) {
     return { id, tags };
   });
 }
+// Rebuild the visible briefing from active findings while accounting for the previous ordering.
 async function publish(tx: SQL, at: string, reason: string, c: Config) {
   const last =
     (
@@ -186,6 +197,7 @@ async function publish(tx: SQL, at: string, reason: string, c: Config) {
   const changed = ranked.filter(
     (f) => all.find((x) => x.issue === f.issue)?.priority !== f.priority,
   );
+  // Persist priority changes in both the sortable column and the serialized finding.
   if (changed.length)
     await tx.query(
       `update ctnp_ai.insights i set previous_priority=i.priority,priority=p.score,
@@ -213,6 +225,7 @@ async function publish(tx: SQL, at: string, reason: string, c: Config) {
     return true;
   });
   const ids = (list: Finding[]) => list.map((f) => f.id);
+  // Avoid publishing a duplicate briefing when the visible versions and their order are unchanged.
   if (stringify(ids(last)) === stringify(ids(visible))) return;
   await tx.query(
     "insert into ctnp_ai.briefings(id,published,reason,body) values($1,$2,$3,$4)",
@@ -231,9 +244,11 @@ export async function monitor(
   const { day, clock } = local(at, c);
   try {
     const definitions = configure(c.tuning);
+    // Read sources outside the write transaction so network latency does not hold the worker lock.
     const sample = await read(definitions, day, clock, run.tags.length > 1);
     return await db.transaction(async (tx) => {
       await lock(tx);
+      // A slow collector may have lost its lease while fetching the sample.
       if (
         !(
           await tx.query(
@@ -243,6 +258,7 @@ export async function monitor(
         ).rows.length
       )
         return;
+      // Compare against published findings and the latest queued or unsuccessful attempt for each issue.
       const previous = new Map(
         (
           await tx.query<{ issue: string; finding: Finding }>(
@@ -259,10 +275,12 @@ export async function monitor(
             state: string;
             detected: Date;
           }>(
-            `select * from (select distinct on(issue) id,issue,evidence,state,detected from ctnp_ai.events order by issue,detected desc) latest where state in ('pending','processing','failed','withheld','superseded')`,
+            `select * from (select distinct on(issue) id,issue,evidence,state,detected from ctnp_ai.events order by issue,detected desc) latest where state in ('pending','processing','failed','withheld','superseded') or issue=$1`,
+            [overviewIssue],
           )
         ).rows.map((r) => [r.issue, r]),
       );
+      // Index archived readings by issue and day for comparisons that require past roster snapshots.
       const history = new Map(
         (
           await tx.query<{ metric: string; observation: Evidence }>(
@@ -286,6 +304,7 @@ export async function monitor(
             pending.get(key)?.state === "superseded"
               ? undefined
               : pending.get(key);
+        // Ordinary checks respect each metric's frequency. Additional review tags bypass that filter.
         if (
           e.metric.frequency > 5 &&
           run.tags.length === 1 &&
@@ -294,10 +313,12 @@ export async function monitor(
             5
         )
           continue;
+        // Replace the placeholder baseline only when the matching historical observation exists.
         if (e.base.problem === "Requires archived roster snapshot")
           e.base = history.get(key + e.base.end) ?? e.base;
         snapshots.push(e);
         const problem = limitation(e);
+        // Store each limitation for diagnostics and surface selected warnings in the briefing.
         if (problem) {
           limits[key] = problem;
           if (prev && prev.state !== "ARCHIVED")
@@ -325,6 +346,7 @@ export async function monitor(
             "update ctnp_ai.insights set last_seen=$1 where issue=$2",
             [at, key],
           );
+        // Reuse matching queued work or retire the old job when its evidence is no longer current.
         if (
           queued &&
           (!signal || !["failed", "withheld"].includes(queued.state))
@@ -344,6 +366,7 @@ export async function monitor(
           await supersede(tx, key);
         }
         if (!signal) continue;
+        // A manual review can reconsider a failed or withheld alert even without a material change.
         if (
           queued &&
           ["failed", "withheld"].includes(queued.state) &&
@@ -358,6 +381,7 @@ export async function monitor(
         }
         signals.push(signal);
       }
+      // Keep the latest observation per metric and business day for future baselines.
       if (snapshots.length)
         await tx.query(
           `insert into ctnp_ai.snapshots(metric,day,run_id,observation)
@@ -370,25 +394,76 @@ export async function monitor(
       for (const [key, event] of pending)
         if (
           ["pending", "processing"].includes(event.state) &&
+          key !== overviewIssue &&
           !eligibleKeys.has(key)
         )
           await supersede(tx, key);
       correlate(signals, at, c.weights);
+      // Routine comparisons come from this run's validated snapshots and share a separate queue entry.
+      const lastOverview = pending.get(overviewIssue);
+      const candidates = snapshots.filter((e) => !limits[issueKey(e)]);
+      const canReview =
+        process.env.INSIGHTS_AI_ENABLED === "true" &&
+        candidates.length &&
+        !signals.length &&
+        ![...pending.values()].some(
+          (p) =>
+            p.issue !== overviewIssue &&
+            ["pending", "processing"].includes(p.state),
+        ) &&
+        ![...previous.values()].some(
+          (f) => f.issue !== overviewIssue && f.state !== "ARCHIVED",
+        );
+      const overview = canReview ? overviewSignal(candidates, at) : null;
+      // Compare the provider inputs with the last overview before scheduling another request.
+      const same =
+        overview &&
+        lastOverview &&
+        lastOverview.state !== "superseded" &&
+        !(lastOverview.state === "published" &&
+          previous.get(overviewIssue)?.state === "ARCHIVED") &&
+        overviewKey(overview) === overviewKey(lastOverview.evidence);
+      const retry =
+        run.tags.includes("manual") &&
+        lastOverview &&
+        ["failed", "withheld"].includes(lastOverview.state);
+      // Withdraw obsolete work and remove the old overview from the briefing before replacing it.
+      if (!same || retry) {
+        if (
+          lastOverview &&
+          ["pending", "processing"].includes(lastOverview.state)
+        )
+          await supersede(tx, overviewIssue);
+        const prior = previous.get(overviewIssue);
+        if (prior && prior.state !== "ARCHIVED") {
+          await tx.query(
+            "update ctnp_ai.insights set state='ARCHIVED',finding=jsonb_set(finding,'{state}',to_jsonb('ARCHIVED'::text)) where issue=$1",
+            [overviewIssue],
+          );
+          await publish(tx, at, "overview expired", c);
+        }
+        if (overview) signals.push(overview);
+      }
       let created = 0;
       for (const s of signals) {
         const prior = previous.get(s.issue);
-        const key = hash([
-          s.issue,
-          s.evidence.now.end,
-          s.state,
-          s.critical,
-          s.evidence.now.value,
-          s.evidence.base.value,
-          prior?.id,
-          pending.get(s.issue)?.id,
-          run.tags.includes("manual") ? run.id : null,
-        ]);
+        // Include the previous event identity so a recurring issue can produce a new version.
+        const key =
+          s.issue === overviewIssue
+            ? hash([overviewKey(s), lastOverview?.id])
+            : hash([
+                s.issue,
+                s.evidence.now.end,
+                s.state,
+                s.critical,
+                s.evidence.now.value,
+                s.evidence.base.value,
+                prior?.id,
+                pending.get(s.issue)?.id,
+                run.tags.includes("manual") ? run.id : null,
+              ]);
         const id = randomUUID();
+        // Let the unique fingerprint resolve duplicate event inserts before creating a job.
         const createdRow = await tx.query(
           "insert into ctnp_ai.events(id,issue,fingerprint,detected,run_id,evidence,state,priority) values($1,$2,$3,$4,$5,$6,'pending',$7) on conflict(fingerprint) do nothing returning id",
           [id, s.issue, key, at, run.id, stringify(s), s.priority],
@@ -403,20 +478,23 @@ export async function monitor(
             prior &&
             Math.abs(s.evidence.now.value! - prior.evidence.now.value!) >=
               2 * s.evidence.metric.threshold);
-        const due = urgent
-          ? at
-          : [
-              run.tags.includes("change") ? at : add(at, c.debounce),
-              prior ? add(prior.analyzed, c.cooldown) : at,
-            ]
-              .sort()
-              .at(-1);
+        // Urgent alerts and routine overviews run immediately. Other jobs also observe the prior analysis cooldown.
+        const due =
+          urgent || s.issue === overviewIssue
+            ? at
+            : [
+                run.tags.includes("change") ? at : add(at, c.debounce),
+                prior ? add(prior.analyzed, c.cooldown) : at,
+              ]
+                .sort()
+                .at(-1);
         await tx.query(
           "insert into ctnp_ai.jobs(event_id,state,due,priority) values($1,'pending',$2,$3)",
           [id, due, s.priority],
         );
         created++;
       }
+      // Extended reviews age out resolved or non-adverse findings and record the active metric settings.
       if (run.tags.length > 1) {
         await tx.query(
           "update ctnp_ai.insights set state='ARCHIVED',finding=jsonb_set(finding,'{state}','\"ARCHIVED\"') where (state='RESOLVED' or (finding->>'favorable' is distinct from 'false' and state='ACTIVE')) and analyzed<$1",
@@ -428,6 +506,7 @@ export async function monitor(
           [stringify({ registry, tuning: c.tuning })],
         );
       }
+      // The close cycle prunes old monitoring data while retaining runs referenced by events.
       if (run.tags.includes("close")) {
         await tx.query("delete from ctnp_ai.snapshots where day<$1", [
           shift(day, -400),
@@ -443,6 +522,7 @@ export async function monitor(
           [add(at, -401 * 86400)],
         );
       }
+      // Save the denominator and exclusions together so coverage can be explained for this exact run.
       const stats = {
         aiEnabled: process.env.INSIGHTS_AI_ENABLED === "true",
         metrics: snapshots.length,
@@ -466,6 +546,7 @@ export async function monitor(
     throw Error("monitor_failed");
   }
 }
+// Invalidate the job and its event together so a late provider response cannot publish them.
 async function supersede(tx: SQL, key: string) {
   await tx.query(
     `update ctnp_ai.jobs set state='superseded' where state in ('pending','processing') and event_id in (select id from ctnp_ai.events where issue=$1)`,
@@ -479,6 +560,7 @@ async function supersede(tx: SQL, key: string) {
 async function claim(db: Store, c: Config, at: string) {
   return db.transaction(async (tx) => {
     await lock(tx);
+    // Recover interrupted budget reservations and jobs whose processing lease has expired.
     await tx.query(
       "update ctnp_ai.requests set state='failed',error='interrupted',finished=$1 where state='reserved' and started<$2",
       [at, add(at, -120)],
@@ -490,6 +572,7 @@ async function claim(db: Store, c: Config, at: string) {
     await tx.query(
       `update ctnp_ai.events e set state=j.state from ctnp_ai.jobs j where e.id=j.event_id and e.state='processing' and j.state<>'processing'`,
     );
+    // Allow one in-flight batch at a time, with up to three due jobs in priority order.
     if (
       (
         await tx.query(
@@ -509,6 +592,7 @@ async function claim(db: Store, c: Config, at: string) {
       batch: Context[] = [];
     for (const row of rows) {
       const signal = row.evidence;
+      // Discard expired or invalid evidence before preparing provider context.
       if (
         Date.parse(at) - Date.parse(signal.detected) > 86400000 ||
         limitation(signal.evidence)
@@ -516,6 +600,12 @@ async function claim(db: Store, c: Config, at: string) {
         await supersede(tx, signal.issue);
         continue;
       }
+      // Routine entries already carry their complete shortlist of comparisons.
+      if (signal.issue === overviewIssue) {
+        batch.push({ id: row.id, signal, history: [], peers: [] });
+        continue;
+      }
+      // Assemble dated history, the previous finding and same-metric peers for alert analysis.
       const history = (
         await tx.query<{ observation: Evidence }>(
           "select observation from ctnp_ai.snapshots where metric=$1 and day=any($2::date[]) order by day desc",
@@ -537,6 +627,7 @@ async function claim(db: Store, c: Config, at: string) {
       batch.push({ id: row.id, signal, history, peers, previous });
     }
     if (!batch.length) return;
+    // Attach one lease to the selected jobs so only this attempt can complete them.
     const ids = batch.map((b) => b.id);
     await tx.query(
       "update ctnp_ai.jobs set state='processing',lease=$1,expires=$2,attempts=attempts+1 where event_id=any($3::uuid[])",
@@ -565,16 +656,19 @@ export async function processJobs(
   const { batch, lease, ids } = claimed;
   let failure = "provider";
   try {
+    // Charge each provider call separately, including any permitted follow-up for more context.
     const results = await reason(
       batch,
       async (messages, strong) => {
         const model = (strong && c.strongModel) || c.model;
         const reserve = c.input + c.output,
           id = randomUUID();
+        // Bound serialized input by byte length before reserving the configured token ceilings.
         if (Buffer.byteLength(stringify(messages)) > c.input) {
           failure = "context_limit";
           throw Error("context_limit");
         }
+        // Check both budget periods and reserve capacity under the same transaction lock.
         await db.transaction(async (tx) => {
           await lock(tx);
           const { day } = local(at, c);
@@ -597,6 +691,7 @@ export async function processJobs(
           );
         });
         try {
+          // Call the provider outside the transaction, then reconcile the reservation with reported usage.
           const result = await provider(messages, model, c.output);
           const tokens = result.input + result.outputTokens;
           if (!Number.isSafeInteger(tokens) || tokens <= 0)
@@ -616,6 +711,7 @@ export async function processJobs(
             err instanceof Error && err.message === "rate_limit"
               ? "rate_limit"
               : "provider";
+          // Keep the reservation charged when a failed call cannot supply reliable usage.
           await db.query(
             "update ctnp_ai.requests set state='failed',finished=clock_timestamp(),error=$2 where id=$1",
             [id, failure],
@@ -626,11 +722,13 @@ export async function processJobs(
       at,
     );
     failure = "publish";
+    // Commit job completion, finding history and the updated briefing as one publication.
     return await db.transaction(async (tx) => {
       await lock(tx);
       let published = 0;
       for (const ctx of batch) {
         const f = results.find((r) => r.id === ctx.id);
+        // Only the current lease holder may publish a result for a still-processing job.
         const updated = await tx.query(
           "update ctnp_ai.jobs set state='completed',finished=$3,error=null where event_id=$1 and lease=$2 and state='processing' returning event_id",
           [ctx.id, lease, at],
@@ -640,9 +738,11 @@ export async function processJobs(
           ctx.id,
           f ? "published" : "withheld",
         ]);
+        // An abstention closes the job without overwriting a previously published finding.
         if (!f) continue;
         published++;
         const data = stringify(f);
+        // Update the current version and append the corresponding event to the historical record.
         await tx.query(
           `insert into ctnp_ai.insights(issue,original,current_event,first_seen,last_seen,analyzed,state,priority,finding)
  values($1,$2,$2,$3,$3,$4,$5,$6,$7) on conflict(issue) do update set current_event=excluded.current_event,last_seen=excluded.last_seen,analyzed=excluded.analyzed,state=excluded.state,previous_priority=insights.priority,priority=excluded.priority,finding=excluded.finding`,
@@ -657,6 +757,7 @@ export async function processJobs(
       return { lease, published };
     });
   } catch {
+    // Retry with an increasing delay until the configured attempt limit is reached.
     await db.transaction(async (tx) => {
       for (const id of ids) {
         const updated = await tx.query<{ state: string }>(

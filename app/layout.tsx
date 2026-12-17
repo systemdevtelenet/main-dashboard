@@ -2,6 +2,7 @@ import "@fontsource-variable/inter";
 import type { Metadata } from "next";
 import "./globals.css";
 
+// Child pages supply the page title while the root layout supplies the application name.
 export const metadata: Metadata = {
   title: {
     default: "Central Admin | Organization Overview",

@@ -3,6 +3,7 @@ import { clientCodes } from "../app/data/source";
 export const org = "Organization";
 export const scopes = [org, ...clientCodes];
 export type Direction = "higher" | "lower" | "neutral";
+// Only the listed tuning fields can override a metric's registered defaults.
 export const overrides = z
   .object({
     enabled: z.boolean(),
@@ -17,6 +18,7 @@ export const overrides = z
   .partial()
   .strict();
 export type Tuning = z.infer<typeof overrides>;
+// Define the formula, sampling rules and comparison window before expanding to individual scopes.
 function metric(
   key: string,
   label: string,
@@ -62,6 +64,7 @@ const qa = "qa_system.evaluations",
   ops = "operation_system.account_traffic_light_entries",
   exits = "public.operation_system_attrition_events",
   training = "training_hub_system.trainee_enrollments";
+// Attendance measures share a denominator but count different status codes in the numerator.
 const attendance = (key: string, label: string, code: string) =>
   metric(
     key,
@@ -94,6 +97,7 @@ const workforce = (key: string, label: string) =>
     "people",
     ["organization"],
   );
+// Registry keys also identify the calculations written by the source collector.
 export const registry = [
   metric(
     "qa",
@@ -141,6 +145,7 @@ export const registry = [
     15,
     72,
   ),
+  // Separate individual attendance codes from recurrence across distinct employees.
   attendance("attendance", "Attendance rate", "P, L, U"),
   attendance("absence", "Absences", "A"),
   attendance("late", "Lateness", "L"),
@@ -156,6 +161,7 @@ export const registry = [
     20,
     70,
   ),
+  // Keep the status positions aligned with the dashboard's traffic counts.
   ...["Okay", "Shaky", "Exit statuses"].map((label, i) =>
     metric(
       "traffic" + i,
@@ -197,6 +203,7 @@ export const registry = [
     30,
     35,
   ),
+  // Each reason is a share of company exits during the reporting period.
   ...["RESIGNED", "AWOL", "TERMINATED"].map((r) =>
     metric(
       r,
@@ -255,6 +262,7 @@ export const registry = [
     35,
     "moves",
   ),
+  // These workforce readings depend on a saved roster for historical comparison.
   workforce("employees", "Total employees"),
   workforce("active", "Active employees"),
   metric(
@@ -272,6 +280,7 @@ export const registry = [
     "%",
     ["organization"],
   ),
+  // Training outcomes, session attendance and assessments use different source records.
   metric(
     "completion",
     "Training completion",
@@ -327,6 +336,7 @@ export const registry = [
 ];
 export type Definition = ReturnType<typeof metric>;
 export function configure(tuning: Record<string, Tuning> = {}) {
+  // Reject unknown keys and overrides for scopes the metric does not support.
   for (const key of Object.keys(tuning)) {
     const [name, scope, ...extra] = key.split("/");
     const m = registry.find((m) => m.key === name);
@@ -339,6 +349,7 @@ export function configure(tuning: Record<string, Tuning> = {}) {
     )
       throw Error("invalid metric override");
   }
+  // Apply metric-wide tuning first so a more specific account override wins.
   return registry
     .flatMap((m) =>
       scopes
@@ -353,6 +364,7 @@ export function configure(tuning: Record<string, Tuning> = {}) {
     .filter((m) => m.enabled);
 }
 export type Metric = Definition & { scope: string };
+// A reading carries its sample and source recency alongside the value.
 export type Reading = {
   breakdown?: { label: string; n: number; value: number }[];
   through?: string;
@@ -371,6 +383,7 @@ export type Evidence = {
 };
 export const shift = (day: string, n: number) =>
   new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+// Keep a source-specific problem when available, then check values, dates and sample size.
 export function validate(m: Metric, r: Reading) {
   if (r.problem) return r.problem;
   if (!r.last || r.value === null) return "Missing data";
@@ -382,6 +395,7 @@ export function validate(m: Metric, r: Reading) {
     r.n <= 0
   )
     return "Invalid measurement";
+  // A calendar round trip catches dates that JavaScript would normalize into another month.
   if (
     ![r.start, r.end, r.last].every(
       (v) =>
@@ -400,6 +414,7 @@ export function validate(m: Metric, r: Reading) {
     return "Stale or invalid dates";
   if (r.n < m.minimum) return "Insufficient sample";
 }
+// Compare only valid windows of equal duration with the expected baseline offset and cutoff.
 export function limitation(e: Evidence) {
   const { metric: m, now, base } = e;
   const problem = validate(m, now) || validate(m, base);

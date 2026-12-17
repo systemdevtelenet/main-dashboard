@@ -4,6 +4,7 @@ import { postgres, type Store } from "../../../../insights/db";
 import { localReader } from "../../../../insights/local-path";
 import { serve } from "../../../../insights/api";
 
+// Reuse the configured reader pool across requests. Development can use the worker's local socket.
 let pool: Store | undefined;
 function database() {
   const url = process.env.INSIGHTS_READ_URL;
@@ -16,6 +17,7 @@ async function handle(
   context: { params: Promise<{ path?: string[] }> },
 ) {
   const { path = [] } = await context.params;
+  // The shared route handler authenticates before opening storage and receives a hashed audit identifier.
   return serve(
     request,
     path,

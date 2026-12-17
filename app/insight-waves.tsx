@@ -6,6 +6,7 @@ export default function InsightWaves() {
       preserveAspectRatio="none"
       aria-hidden="true"
     >
+      {/* Offset neighboring curves in both shape and time to form the moving header ribbon. */}
       {Array.from({ length: 34 }, (_, i) => (
         <path
           key={i}

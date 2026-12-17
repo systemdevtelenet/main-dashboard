@@ -2,9 +2,11 @@
 -- without superuser, ownership, bypassrls, or membership in business roles.
 begin;
 set local lock_timeout='3s';
+-- Give the worker table access and route reader-initiated reviews through the dedicated function.
 grant usage on schema ctnp_ai to ctnp_ai_worker,ctnp_ai_reader;
 grant select,insert,update,delete on all tables in schema ctnp_ai to ctnp_ai_worker;
 grant execute on function ctnp_ai.request_review(text) to ctnp_ai_reader;
+-- Pair the grants with row policies. Only the listed reporting tables receive reader access.
 do $$ declare t text; begin
  foreach t in array array['settings','runs','snapshots','events','jobs','requests','insights','history','briefings','wakeups','manual_log'] loop
  execute format('drop policy if exists worker_access on ctnp_ai.%I',t);

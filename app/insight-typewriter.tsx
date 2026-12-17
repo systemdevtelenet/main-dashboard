@@ -1,5 +1,6 @@
 import { percent, type Report } from "./data/report";
 
+// Build the discussion panel's rule-based answers from the currently selected report.
 export function observations(r: Report) {
   const checked = r.accounts.reduce((n, a) => n + a.checks, 0);
   const worked = r.attendance.reduce((n, a) => n + a.count, 0);
