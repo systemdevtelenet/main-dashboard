@@ -8,7 +8,7 @@ The web UI can run with monitoring unconfigured. The organization must approve a
 
 Use the dashboard's existing Supabase authentication and service credentials. Set server-side `INSIGHTS_AI_ENABLED=true`, `INSIGHTS_LOCAL_MODEL` (the Groq model ID) and `GROQ_API_KEY` in Production. Leave both `INSIGHTS_READ_URL` and `INSIGHTS_DATABASE_URL` unset and redeploy. Disable analysis by setting the flag to `false` and redeploying.
 
-An authorized executive selects **Analyze** to submit a same-origin request. The server reads the latest Supabase records, checks comparable periods and sends validated aggregates to Groq. If data is insufficient, it skips the provider. Loading the page or changing filters does not run the model. The result is independent of dashboard filters.
+Opening the dashboard as an authorized executive starts one same-origin review automatically. **Refresh** requests another review. The server reads the latest Supabase records, checks comparable periods and sends validated aggregates to Groq. If data is insufficient, it skips the provider. Changing filters or returning to an open tab does not start another review. The result is independent of dashboard filters.
 
 Each warm function instance shares a review for up to five minutes across authorized executives. Cold starts or concurrent instances can trigger additional requests. Configure provider spending limits since this mode has no shared budget ledger. It has no scheduled checks, durable history or archived roster comparisons. The separate worker and SQL setup below apply to continuous monitoring only.
 

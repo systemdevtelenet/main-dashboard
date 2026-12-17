@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useTypewriter } from "./use-typewriter";
 import InsightMetrics from "./insight-metrics";
 import InsightWaves from "./insight-waves";
@@ -55,8 +55,8 @@ export function useBriefing() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  // A successful POST acknowledges the request. The next reads follow its timestamp until completion.
-  async function review() {
+  // Serverless reviews return a result directly. Worker reviews return a queue timestamp.
+  async function review(current = data) {
     if (sending || requested) return;
     setNotice("");
     setSending(true);
@@ -64,7 +64,7 @@ export function useBriefing() {
       const res = await fetch("/api/ai-insights/reanalyze", {
         method: "POST",
         headers: { "X-Insights-Review": "1" },
-        signal: AbortSignal.timeout(onDemand ? 115000 : 12000),
+        signal: AbortSignal.timeout(current?.onDemand ? 115000 : 12000),
       });
       if (res.status === 401 || res.status === 403) {
         window.location.replace("/login");
@@ -77,7 +77,7 @@ export function useBriefing() {
       if (!res.ok) throw Error();
       const result = await res.json();
       if (result.onDemand) {
-        if (data?.checked && result.checked === data.checked)
+        if (current?.checked && result.checked === current.checked)
           setNotice(
             "Showing the latest analysis. Reviews are reused for up to five minutes.",
           );
@@ -89,7 +89,7 @@ export function useBriefing() {
       setRequested(result.requested);
     } catch {
       setNotice(
-        onDemand
+        current?.onDemand
           ? "Analysis could not finish. Please try again in a moment."
           : "Unable to request a review. Please try again.",
       );
@@ -97,6 +97,10 @@ export function useBriefing() {
       setSending(false);
     }
   }
+
+  // Start the initial review from the authenticated availability response.
+  // The on-demand mode then stops polling, including on tab and filter changes.
+  const startReview = useEffectEvent((body: Briefing) => void review(body));
 
   // Each polling cycle owns its requests so a late response cannot replace a newer review.
   useEffect(() => {
@@ -133,6 +137,10 @@ export function useBriefing() {
         }
         setData(body);
         setError("");
+        if (body.onDemand) {
+          if (!body.checked) startReview(body);
+          return;
+        }
         // Stop the manual wait on a terminal result or when monitoring can no longer progress.
         if (requested) {
           const stopped = body.status === "Monitoring delayed" || !body.checked;
@@ -446,12 +454,16 @@ export default function LiveInsights({
   onDiscuss?: () => void;
 }) {
   const { data, error, notice, review, loading } = feed;
-  const ready = data?.onDemand && !data.checked;
+  const firstReview = data?.onDemand && !data.checked;
   const [lead, ...others] = data?.top ?? [];
   // Leave findings already featured in the briefing out of the additional list.
   const extra =
     data?.active.filter((f) => !data.top.some((t) => t.id === f.id)) ?? [];
-  const status = error || data?.status || "Checking availability";
+  const status = firstReview
+    ? loading
+      ? "Analyzing"
+      : "Analysis interrupted"
+    : error || data?.status || "Checking availability";
   const tone =
     error || ["Check failed", "Analysis interrupted"].includes(status)
       ? "problem"
@@ -488,31 +500,25 @@ export default function LiveInsights({
             {status}
           </span>
         </div>
-        {/* Refresh requests a worker review. Discussion uses the report loaded by the parent. */}
+        {/* Refresh repeats the review for either analysis mode. Discussion uses the report loaded by the parent. */}
         <div className="insight-actions flex shrink-0 gap-2">
           <button
             className="control compact disabled:cursor-not-allowed disabled:opacity-65"
-            aria-label={ready ? "Analyze dashboard" : "Refresh AI insights"}
-            title={ready ? "Analyze dashboard" : "Refresh AI insights"}
+            aria-label="Refresh AI insights"
+            title="Refresh AI insights"
             disabled={
-              (!data?.checked && !ready) ||
+              (!data?.checked && !data?.onDemand) ||
               !!error ||
               loading ||
               status === "Monitoring delayed"
             }
-            onClick={review}
+            onClick={() => review()}
           >
-            {ready ? (
-              <Sparkles size={15} />
-            ) : (
-              <RefreshCw
-                size={15}
-                className={loading ? "motion-safe:animate-spin" : ""}
-              />
-            )}
-            <span className="max-sm:sr-only">
-              {ready ? "Analyze" : "Refresh"}
-            </span>
+            <RefreshCw
+              size={15}
+              className={loading ? "motion-safe:animate-spin" : ""}
+            />
+            <span className="max-sm:sr-only">Refresh</span>
           </button>
           {onDiscuss && (
             <button
@@ -553,8 +559,8 @@ export default function LiveInsights({
                   <LeadAnswer lead={lead} />
                 ) : data?.onDemand ? (
                   <p>
-                    {ready
-                      ? "Select Analyze to compare recent dashboard metrics and get a recommended next step."
+                    {firstReview
+                      ? "The analysis did not finish. Select Refresh to try again."
                       : data.eligible
                         ? "No findings could be verified for these periods."
                         : "There is not enough comparable data for an analysis yet."}
