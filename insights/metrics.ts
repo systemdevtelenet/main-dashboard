@@ -366,6 +366,7 @@ export function configure(tuning: Record<string, Tuning> = {}) {
 export type Metric = Definition & { scope: string };
 // A reading carries its sample and source recency alongside the value.
 export type Reading = {
+  belowBenchmark?: number;
   breakdown?: { label: string; n: number; value: number }[];
   through?: string;
   start: string;
@@ -391,6 +392,10 @@ export function validate(m: Metric, r: Reading) {
     !Number.isFinite(r.value) ||
     r.value < 0 ||
     (m.unit === "%" && r.value > 100) ||
+    (r.belowBenchmark !== undefined &&
+      (!Number.isInteger(r.belowBenchmark) ||
+        r.belowBenchmark < 0 ||
+        r.belowBenchmark > r.n)) ||
     !Number.isInteger(r.n) ||
     r.n <= 0
   )

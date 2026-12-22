@@ -388,8 +388,10 @@ export function measure(
         dates,
         invalid,
       );
+      const qaReading = results.get(intraday ? "qa_today" : "qa")!;
+      qaReading.belowBenchmark = scores.filter((score) => score < 90).length;
       if (intraday) {
-        results.get("qa_today")!.through = clock + " " + zone;
+        qaReading.through = clock + " " + zone;
         return results;
       }
       // Count agents with at least two scores below the reporting benchmark, once per agent.

@@ -21,6 +21,7 @@ export type Signal = {
   delta: number;
   magnitude: number;
   related: Evidence[];
+  changedComparisons?: string[];
   detected: string;
   priority: number;
   severity: "critical" | "high" | "moderate";

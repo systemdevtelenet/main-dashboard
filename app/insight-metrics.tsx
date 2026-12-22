@@ -1,6 +1,6 @@
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { Finding } from "../insights/engine";
-import { sampleUnit } from "../insights/presentation";
+import { agentCount, sampleUnit } from "../insights/presentation";
 import type { Evidence } from "../insights/metrics";
 
 function MetricComparison({ item }: { item: Evidence }) {
@@ -94,10 +94,10 @@ function MetricComparison({ item }: { item: Evidence }) {
   );
 }
 
-export default function InsightMetrics({ lead }: { lead: Finding }) {
+export function chartContext(lead: Finding) {
   const primary = lead.evidence;
   // A second comparison must use the same scope, dates and time cutoff as the lead.
-  const context = lead.related.find(
+  return lead.related.find(
     (e) =>
       e.metric.scope === primary.metric.scope &&
       e.now.start === primary.now.start &&
@@ -106,6 +106,15 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
       e.base.end === primary.base.end &&
       e.now.through === primary.now.through,
   );
+}
+
+export default function InsightMetrics({ lead }: { lead: Finding }) {
+  const primary = lead.evidence;
+  const context = chartContext(lead);
+  const readings = [primary.now, primary.base];
+  const counts =
+    primary.metric.key === "coverage" ? readings.map(agentCount) : undefined;
+  const evaluated = counts?.every((n) => n !== undefined) ? counts : undefined;
   return (
     <aside
       aria-label="Key metrics"
@@ -118,16 +127,18 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
         <MetricComparison item={context} />
       ) : (
         <section className="metric-comparison">
-          <h4 className="mb-2 font-semibold text-slate-800">Sample size</h4>
+          <h4 className="mb-2 font-semibold text-slate-800">
+            {evaluated ? "Agents evaluated" : "Sample size"}
+          </h4>
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3 text-sm">
-            {[primary.now, primary.base].map((reading, i) => (
+            {readings.map((reading, i) => (
               <div key={i}>
                 <dt>{i ? "Previous" : "Current"}</dt>
                 <dd className="mt-1">
                   <strong className="mr-1 text-lg font-semibold text-slate-900">
-                    {reading.n.toLocaleString("en-US")}
+                    {(evaluated?.[i] ?? reading.n).toLocaleString("en-US")}
                   </strong>
-                  {sampleUnit(primary)}
+                  {!evaluated && sampleUnit(primary)}
                 </dd>
               </div>
             ))}

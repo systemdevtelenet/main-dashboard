@@ -1,4 +1,5 @@
 import {
+  period,
   displayFinding,
   describeChange,
   explainFinding,
@@ -27,7 +28,7 @@ import { reason } from "../insights/reasoning";
 import type { Store } from "../insights/db";
 const c = config.parse({ debounce: 0, model: "test", dailyTokens: 500000 });
 // Convert the test's Manila clock hours to UTC timestamps for the scheduler.
-const at = (h: number) => new Date(Date.UTC(2026, 11, 15, h - 8)).toISOString();
+const at = (h: number) => new Date(Date.UTC(2026, 11, 15, 0, (h - 8) * 60)).toISOString();
 const day = "2026-12-14";
 // Build equal consecutive windows with enough observations for normal validation.
 function sample(key: string, now: number, base: number): Evidence {
@@ -546,13 +547,19 @@ test("Groq selects a routine observation once per comparable dataset without cre
   );
   assert.doesNotMatch(explainFinding(legacy), /of 150/);
   legacy.evidence.now.n = legacy.evidence.base.n = 142;
-  assert.match(explainFinding(legacy), /3 of 142.*2 of 142.*98.17% to 98.05%/);
+  assert.match(explainFinding(legacy), /3 of 142.*2 of 142/);
+  assert.doesNotMatch(explainFinding(legacy), /98.17%|98.05%/);
   assert.equal(item.evidence.metric.key, "low_repeat");
   assert.match(item.impact, /98.17%.*98.05%/);
   assert.equal(item.favorable, null);
   // A different source order must not trigger another provider request.
   evidence.reverse();
   assert.equal((await run(9))?.created, 0);
+  // Minor score corrections and a single extra evaluation must not replay a review.
+  evidence[2].now.n++;
+  evidence[2].now.value! += 0.01;
+  assert.equal((await run(9.5))?.created, 0);
+  assert.equal((await latest())[0].id, item.id);
   // Remove the valid sample, restore it, then replace the routine observation with a metric alert.
   evidence[2].now.n = evidence[1].now.n = 0;
   assert.equal((await run(10))?.created, 0);
@@ -749,4 +756,152 @@ test("coverage explains both verified headcounts alongside the percentages", () 
   coverage.base.n = 207;
   coverage.now.n = 208;
   assert.match(describeChange(coverage), /71\.01% \(147 of 207\) to 62\.5% \(130 of 208\)/);
+});
+
+test("coverage explains the size of the gap without reciting the metric cards", async () => {
+  const e = sample("coverage", 62.5, 71.01);
+  e.base.n = 207;
+  e.now.n = 208;
+  const result = await analyzeSample(
+    { evidence: [e], warnings: [] },
+    at(9),
+    async (messages) => (await provider(messages, "test", 1500)).output,
+  );
+  const text = explainFinding(result.top[0]);
+  assert.match(text, /78 of 208/);
+  assert.match(text, /60 of 207/);
+  assert.match(text, /18 more agents/);
+  assert.doesNotMatch(text, /71\.01%|62\.5%/);
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: InsightMetrics } = await import("../app/insight-metrics");
+  const html = renderToStaticMarkup(
+    createElement(InsightMetrics, { lead: result.top[0] }),
+  );
+  assert.match(html.replace(/<[^>]*>/g, ""), /Agents evaluated.*130.*147/);
+});
+
+test("fresh source reads reuse the last decision until a material change or a new alert", async () => {
+  const memory = {};
+  const qa = sample("qa", 97.49, 98.27);
+  qa.base.n = 510;
+  qa.now.n = 378;
+  const repeat = sample("low_repeat", 2, 1);
+  const calls: string[][] = [];
+  const run = (hour: number) =>
+    analyzeSample(
+      {
+        evidence: [structuredClone(qa), structuredClone(repeat)],
+        warnings: [],
+      },
+      at(hour),
+      async (messages) => {
+        const data = JSON.parse(messages[1].content);
+        if (data.events) return (await provider(messages, "test", 1500)).output;
+        const ids = data.comparisons.map((r: { id: string }) => r.id);
+        calls.push(ids);
+        return { primary: ids[0], context: null, action: "quality" };
+      },
+      memory,
+    );
+  const first = await run(8);
+  qa.now.n++;
+  const next = await run(9);
+  assert.equal(next.checked, at(9));
+  assert.equal(next.top[0].id, first.top[0].id);
+  assert.equal(next.analyzed, first.analyzed);
+  assert.equal(calls.length, 1);
+  repeat.now.value = 2.3;
+  await run(10);
+  assert.equal(calls.length, 1);
+  repeat.now.value = 2.6;
+  await run(11);
+  assert.deepEqual(calls[1], ["low_repeat/Organization"]);
+  qa.now.value = 80;
+  const alert = await run(12);
+  assert.equal(alert.top[0].issue, "qa/Organization");
+  repeat.now.n++;
+  assert.equal((await run(13)).top[0].id, alert.top[0].id);
+  qa.now.value = 72;
+  assert.notEqual((await run(14)).top[0].id, alert.top[0].id);
+});
+
+test("QA narrative describes the score distribution separately from the average", async () => {
+  const e = sample("qa", 97.49, 98.27);
+  e.now.belowBenchmark = 15;
+  e.base.belowBenchmark = 6;
+  const memory = {};
+  const run = (hour: number) =>
+    analyzeSample(
+      { evidence: [structuredClone(e)], warnings: [] },
+      at(hour),
+      async () => ({
+        primary: "qa/Organization",
+        context: null,
+        action: "quality",
+      }),
+      memory,
+    );
+  const result = await run(9);
+  const text = explainFinding(result.top[0]);
+  assert.match(text, /15 of 150 \(10%\).*6 of 150 \(4%\)/);
+  assert.doesNotMatch(text, /97.49%|98.27%|Each evaluation counts/);
+  e.now.belowBenchmark++;
+  assert.equal((await run(10)).top[0].id, result.top[0].id);
+  e.now.belowBenchmark++;
+  assert.notEqual((await run(11)).top[0].id, result.top[0].id);
+  e.now.belowBenchmark = e.now.n + 1;
+  assert.equal(limitation(e), "Invalid measurement");
+});
+
+test("expanded lead shows each rate and reporting window only once", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: LiveInsights } = await import("../app/live-insights");
+  const qa = sample("qa", 97.49, 98.27);
+  qa.base.n = 510;
+  qa.now.n = 379;
+  const coverage = sample("coverage", 41.53, 47.42);
+  coverage.base.n = 310;
+  coverage.now.n = 313;
+  const data = await analyzeSample(
+    { evidence: [qa, coverage], warnings: [] },
+    at(9),
+    async () => ({
+      primary: "qa/Organization",
+      context: "coverage/Organization",
+      action: "quality",
+    }),
+  );
+  const html = renderToStaticMarkup(
+    createElement(LiveInsights, {
+      discussionOpen: false,
+      feed: {
+        data,
+        error: "",
+        notice: "",
+        loading: false,
+        review: async () => {},
+      },
+    }),
+  );
+  for (const value of [
+    "97.49%",
+    "98.27%",
+    "47.42%",
+    "41.53%",
+    "379 evaluations",
+    "510 evaluations",
+    period(qa.now),
+    period(qa.base),
+  ])
+    assert.equal(
+      html.replace(/<[^>]*>/g, "").split(value).length - 1,
+      1,
+      value,
+    );
+  assert.match(html, /Mean scored evaluations/);
+  assert.match(html, /Distinct agents scored/);
+  assert.match(html, /agents evaluated in both periods/);
+  assert.doesNotMatch(html, /Review a sample of evaluations/);
 });

@@ -22,9 +22,18 @@ if (process.platform === "linux" && existsSync(".env.local")) {
     env.SUPABASE_SERVICE_ROLE_KEY &&
     env.INSIGHTS_LOCAL_MODEL?.trim()
   ) {
+    // Next reloads the dashboard independently. Keep the local calculations in sync.
     worker = spawn(
       process.execPath,
-      ["--import", "tsx", "insights/worker.ts", "--local", "--if-needed"],
+      [
+        "--watch",
+        "--watch-preserve-output",
+        "--import",
+        "tsx",
+        "insights/worker.ts",
+        "--local",
+        "--if-needed",
+      ],
       { stdio: "inherit" },
     );
   }

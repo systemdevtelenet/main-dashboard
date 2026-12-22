@@ -50,6 +50,8 @@ async function main() {
     process.on(signal, () => {
       stop.abort();
     });
+  // Recheck persisted snapshots when a local worker loads updated calculation code.
+  let recheck = local && process.argv.includes("--if-needed");
   try {
     do {
       const correlation = randomUUID();
@@ -68,7 +70,9 @@ async function main() {
               clock,
               c.zone,
             ),
+          recheck,
         );
+        recheck = false;
         if (result) console.log(JSON.stringify({ correlation, ...result }));
         // Pending analysis can run even when the next monitoring check is not due yet.
         if (env.INSIGHTS_AI_ENABLED === "true") {

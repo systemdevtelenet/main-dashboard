@@ -19,22 +19,73 @@ function comparison(e: Evidence) {
     previous: [base.start, base.end, base.value, base.n],
     current: [now.start, now.end, now.value, now.n],
     through: now.through,
+    scoresBelow90:
+      base.belowBenchmark == null || now.belowBenchmark == null
+        ? undefined
+        : [base.belowBenchmark, now.belowBenchmark],
   };
 }
 
-export function overviewSignal(rows: Evidence[], at: string): Signal {
+// Compare against the last reviewed dataset, never the previous poll. Small
+// corrections accumulate until the change warrants another routine review.
+function changed(e: Evidence, old: Evidence) {
+  const { metric: m } = e;
+  if (
+    m.formula !== old.metric.formula ||
+    m.unit !== old.metric.unit ||
+    m.direction !== old.metric.direction ||
+    Math.sign(e.now.value! - e.base.value!) !==
+      Math.sign(old.now.value! - old.base.value!)
+  )
+    return true;
+  return (["base", "now"] as const).some((key) => {
+    const a = e[key],
+      b = old[key];
+    // Compare the below-90 share in percentage points, including an exact one-point change.
+    const scoreMixChanged =
+      a.belowBenchmark != null &&
+      b.belowBenchmark != null &&
+      100 * Math.abs(a.belowBenchmark * b.n - b.belowBenchmark * a.n) >=
+        a.n * b.n;
+    return (
+      a.start !== b.start ||
+      a.end !== b.end ||
+      scoreMixChanged ||
+      Number(Math.abs(a.value! - b.value!).toFixed(6)) >= m.threshold / 10 ||
+      Math.abs(a.n - b.n) >= b.n * 0.05
+    );
+  });
+}
+
+export function overviewSignal(
+  rows: Evidence[],
+  at: string,
+  prior?: Signal,
+): Signal {
   // Bound the prompt and keep ordering stable across source reloads.
   // Rank movement relative to each metric's threshold so different units can share a shortlist.
   const score = (e: Evidence) =>
     Math.abs(e.now.value! - e.base.value!) / e.metric.threshold;
-  const [evidence, ...related] = rows
+  const [evidence, ...related] = [...rows]
     .sort(
       (a, b) => score(b) - score(a) || issueKey(a).localeCompare(issueKey(b)),
     )
     .slice(0, 24);
+  const previous = new Map(
+    prior
+      ? [prior.evidence, ...prior.related].map((e) => [issueKey(e), e] as const)
+      : [],
+  );
+  const changedComparisons = [evidence, ...related]
+    .filter((e) => {
+      const old = previous.get(issueKey(e));
+      return !old || changed(e, old);
+    })
+    .map(issueKey);
   // Use a neutral queue entry until the model selects the primary comparison.
   return {
     issue: overviewIssue,
+    changedComparisons,
     evidence,
     related,
     reference: evidence.base.value!,
@@ -51,7 +102,15 @@ export function overviewSignal(rows: Evidence[], at: string): Signal {
   };
 }
 
-// Fingerprint the same comparison fields the provider sees, excluding worker timestamps.
+// A removed metric must also invalidate a review, even if all retained rows are stable.
+export function sameOverview(next: Signal, prior: Signal) {
+  return (
+    next.changedComparisons?.length === 0 &&
+    next.related.length === prior.related.length
+  );
+}
+
+// The complete shortlist remains on the event for comparison with future reads.
 const comparisons = (s: Signal) => [s.evidence, ...s.related].map(comparison);
 export const overviewKey = (s: Signal) => hash(comparisons(s));
 
@@ -77,6 +136,11 @@ export async function analyzeOverview(
     strong: boolean,
   ) => Promise<unknown>,
 ): Promise<Finding[]> {
+  // If only one topic changed, keep unchanged topics out of the primary selection.
+  const focus = signal.changedComparisons;
+  const candidates = comparisons(signal).filter(
+    (row) => !focus?.length || focus.includes(row.id),
+  );
   const raw = await call(
     [
       {
@@ -87,7 +151,7 @@ export async function analyzeOverview(
       {
         role: "user",
         content: JSON.stringify({
-          comparisons: comparisons(signal),
+          comparisons: candidates,
           schema: z.toJSONSchema(choice),
         }),
       },
@@ -99,7 +163,9 @@ export async function analyzeOverview(
     .parse(typeof raw === "string" ? JSON.parse(raw) : raw);
   // Abstention completes the review without publishing a finding.
   if ("abstain" in answer) return [];
-  const rows = [signal.evidence, ...signal.related];
+  const rows = [signal.evidence, ...signal.related].filter(
+    (e) => !focus?.length || focus.includes(issueKey(e)),
+  );
   const e = rows.find((r) => issueKey(r) === answer.primary);
   const other = rows.find((r) => issueKey(r) === answer.context);
   // Validate the selected IDs against this request and require comparable context windows.

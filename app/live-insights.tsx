@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useEffectEvent, useState } from "react";
-import InsightMetrics from "./insight-metrics";
+import InsightMetrics, { chartContext } from "./insight-metrics";
 import TelenetAiLoader from "./graphs/telenet-ai-loader";
 import {
   CalendarDays,
@@ -17,6 +17,7 @@ import {
   describeChange,
   explainFinding,
   metricName,
+  nextStep,
   sampleUnit,
   period,
 } from "../insights/presentation";
@@ -42,6 +43,7 @@ export function useBriefing() {
   const [sending, setSending] = useState(false);
   const onDemand = !!data?.onDemand;
   const [requested, setRequested] = useState("");
+  const [priorPublication, setPriorPublication] = useState<string>();
   // Poll more frequently while the first analysis is pending and there is no briefing to show.
   const awaitingAnalysis =
     !data?.top.length && data?.status === "Analysis queued";
@@ -79,11 +81,14 @@ export function useBriefing() {
           setNotice(
             "Showing the latest analysis. Reviews are reused for up to five minutes.",
           );
+        else if (current?.top[0] && current.top[0].id === result.top[0]?.id)
+          setNotice("No material change. Showing the last verified analysis.");
         setData(result);
         setError("");
         return;
       }
       if (!result.accepted || !result.requested) throw Error();
+      setPriorPublication(current?.published ?? undefined);
       setRequested(result.requested);
     } catch {
       setNotice(
@@ -150,6 +155,16 @@ export function useBriefing() {
             );
             setRequested("");
           } else if (body.review === "completed") {
+            if (
+              priorPublication &&
+              body.published === priorPublication &&
+              !body.pending &&
+              !body.status.includes("interrupted") &&
+              body.status !== "AI budget paused"
+            )
+              setNotice(
+                "No material change. Showing the last verified analysis.",
+              );
             setRequested("");
           }
         }
@@ -176,7 +191,7 @@ export function useBriefing() {
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("online", load);
     };
-  }, [requested, awaitingAnalysis, onDemand]);
+  }, [requested, awaitingAnalysis, onDemand, priorPublication]);
   // A manual refresh hides the previous answer for both the submission and worker phases.
   const loading =
     sending || !!requested || (!error && (!data || awaitingAnalysis));
@@ -202,12 +217,7 @@ function FindingSummary({
   item: Finding;
   compact?: boolean;
 }) {
-  const action =
-    item.evidence.metric.key === "low_repeat" &&
-    item.action ===
-      "Review a sample of evaluations for recurring scoring issues"
-      ? "Review evaluations below 90% and check which scoring criteria were missed more than once"
-      : item.action;
+  const action = nextStep(item);
   const { base, now } = item.evidence;
   return (
     <div className="mt-2 space-y-3">
@@ -288,23 +298,34 @@ function LeadAnswer({ lead }: { lead: Finding }) {
   );
 }
 
-function EvidenceLine({ item }: { item: Evidence }) {
+function EvidenceLine({
+  item,
+  methodOnly = false,
+}: {
+  item: Evidence;
+  methodOnly?: boolean;
+}) {
   const { metric: m, now, base } = item;
   const unit = m.unit === "%" ? "%" : " " + m.unit;
   return (
     <div className="text-base leading-6">
-      <p>
-        {metricName(item)} · {m.scope}{" "}
-        <strong className="tabular-nums text-slate-900">
-          {base.value}
-          {unit} → {now.value}
-          {unit}
-        </strong>
-      </p>
-      <p className="text-sm text-slate-600">
-        {period(base)} ({base.n} {sampleUnit(item)}) vs. {period(now)} ({now.n}{" "}
-        {sampleUnit(item)}){now.through && " · Both through " + now.through}
-      </p>
+      {!methodOnly && (
+        <>
+          <p>
+            {metricName(item)} · {m.scope}{" "}
+            <strong className="tabular-nums text-slate-900">
+              {base.value}
+              {unit} → {now.value}
+              {unit}
+            </strong>
+          </p>
+          <p className="text-sm text-slate-600">
+            {period(base)} ({base.n} {sampleUnit(item)}) vs. {period(now)} (
+            {now.n} {sampleUnit(item)})
+            {now.through && " · Both through " + now.through}
+          </p>
+        </>
+      )}
       {/* Expand the current reading into its supporting groups when available. */}
       {!!now.breakdown?.length && (
         <details>
@@ -320,7 +341,8 @@ function EvidenceLine({ item }: { item: Evidence }) {
         </details>
       )}
       <p className="break-words text-sm text-slate-500">
-        {m.source} · {m.formula}
+        {methodOnly && <strong className="text-slate-700">{m.label} · </strong>}
+        {m.formula} · {m.source}
         {m.target != null && " · Target " + m.target + unit}
       </p>
     </div>
@@ -335,15 +357,8 @@ export function FindingDetails({
 }) {
   return (
     <div className="space-y-2 py-2 text-base leading-6 text-slate-700">
-      {/* The main card already shows the summary. Standalone details include it here. */}
-      {showSummary ? (
-        <FindingSummary item={f} />
-      ) : (
-        <p>
-          <HighlightNumbers text={describeChange(f.evidence)} />
-        </p>
-      )}
-      <EvidenceLine item={f.evidence} />
+      {showSummary && <FindingSummary item={f} />}
+      <EvidenceLine item={f.evidence} methodOnly />
       {/* Account contributions and related metrics have separate evidence lists. */}
       {!!f.contributors?.length && (
         <details>
@@ -357,22 +372,24 @@ export function FindingDetails({
         </details>
       )}
       {f.related.map((r) => (
-        <EvidenceLine key={r.metric.key} item={r} />
+        <EvidenceLine
+          key={r.metric.key}
+          item={r}
+          methodOnly={!showSummary && r === chartContext(f)}
+        />
       ))}
-      <p>
-        <strong>Goal</strong> · {f.objective}.
-      </p>
-      <p className="text-sm text-slate-500">
-        {f.reason} ·{" "}
-        {f.type !== "AI Observation" &&
-          `${f.severity} severity · ${f.confidence} confidence · `}
-        {f.critical
-          ? "Immediate review"
-          : f.priority >= 75
-            ? "Prompt review"
-            : "Next management review"}{" "}
-        · {f.state.toLowerCase()} · {stamp(f.analyzed)} PHT
-      </p>
+      {f.type !== "AI Observation" && (
+        <>
+          <p>
+            <strong>Goal</strong> · {f.objective}.
+          </p>
+          <p className="text-sm text-slate-500">
+            {f.reason} · {f.severity} severity · {f.confidence} confidence ·{" "}
+            {f.state.toLowerCase()}
+            {f.critical && " · Immediate review"}
+          </p>
+        </>
+      )}
       <p className="text-sm">{f.limitation}</p>
     </div>
   );
@@ -543,7 +560,9 @@ export default function LiveInsights({
                     </h3>
                     {error ? (
                       <p>Updates will resume automatically when connected.</p>
-                    ) : status !== "AI budget paused" && !stable && !coverage ? (
+                    ) : status !== "AI budget paused" &&
+                      !stable &&
+                      !coverage ? (
                       <p>
                         Waiting for enough comparable data to publish a
                         briefing.
@@ -552,7 +571,10 @@ export default function LiveInsights({
                   </>
                 )}
                 {status === "AI budget paused" && (
-                  <p>Monitoring continues. Eligible data will be reviewed again after the budget resets.</p>
+                  <p>
+                    Monitoring continues. Eligible data will be reviewed again
+                    after the budget resets.
+                  </p>
                 )}
                 {coverage && !lead && <p id="insight-warnings">{coverage}</p>}
               </div>
@@ -578,12 +600,9 @@ export default function LiveInsights({
                     </p>
                   )}
                   <FindingDetails item={lead} showSummary={false} />
-                  {data?.published && (
-                    <p className="text-sm">
-                      Briefing published · {stamp(data.published)} PHT ·
-                      Independent of dashboard filters
-                    </p>
-                  )}
+                  <p className="text-sm">
+                    Reporting periods are independent of dashboard filters.
+                  </p>
                 </details>
               )}
             </div>

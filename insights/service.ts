@@ -20,7 +20,7 @@ import {
   type Signal,
   type Finding,
 } from "./engine";
-import { overviewIssue, overviewKey, overviewSignal } from "./overview";
+import { overviewIssue, overviewKey, overviewSignal, sameOverview } from "./overview";
 import { reason, type Completion, type Context } from "./reasoning";
 // Validate worker settings once so scheduling, ranking and provider budgets share the same defaults.
 export const config = z
@@ -420,15 +420,26 @@ export async function monitor(
         ![...previous.values()].some(
           (f) => f.issue !== overviewIssue && f.state !== "ARCHIVED",
         );
-      const overview = canReview ? overviewSignal(candidates, at) : null;
+      const reviewed =
+        lastOverview?.state === "published" &&
+        previous.get(overviewIssue)?.state !== "ARCHIVED"
+          ? lastOverview.evidence
+          : undefined;
+      const overview = canReview
+        ? overviewSignal(candidates, at, reviewed)
+        : null;
       // Compare the provider inputs with the last overview before scheduling another request.
       const same =
         overview &&
         lastOverview &&
         lastOverview.state !== "superseded" &&
-        !(lastOverview.state === "published" &&
-          previous.get(overviewIssue)?.state === "ARCHIVED") &&
-        overviewKey(overview) === overviewKey(lastOverview.evidence);
+        !(
+          lastOverview.state === "published" &&
+          previous.get(overviewIssue)?.state === "ARCHIVED"
+        ) &&
+        (reviewed
+          ? sameOverview(overview, reviewed)
+          : overviewKey(overview) === overviewKey(lastOverview.evidence));
       const retry =
         lastOverview &&
         (run.tags.includes("manual") || lastOverview.budgetRetry) &&
