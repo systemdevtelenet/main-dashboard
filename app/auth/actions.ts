@@ -3,8 +3,8 @@ import { configured } from "./config";
 import { redirect } from "next/navigation";
 import { authClient } from "./session";
 import { cookies } from "next/headers";
-import { matchesPassword, sessionProof } from "./proof";
-import { executiveFor, proofCookie } from "./access";
+import { matchesPassword, proofCookie, sessionProof } from "./proof";
+import { executiveFor } from "./access";
 
 const unavailable =
   "Sign-in is unavailable. Please contact your administrator.";

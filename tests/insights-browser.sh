@@ -43,6 +43,10 @@ done
 grep -q Ready "$log/sandbox"
 # Verify the API gate before the browser receives any session cookies.
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' "$APP_ORIGIN/api/ai-insights/briefing")" = 401 ]]
+# Landing only routes the request. A cookie hint alone must never grant access.
+[[ "$(curl -sS -o /dev/null -w '%{redirect_url}' "$APP_ORIGIN/")" = "$APP_ORIGIN/login" ]]
+[[ "$(curl -sS -o /dev/null -w '%{redirect_url}' -b ctnp-dashboard-approval=invalid "$APP_ORIGIN/")" = "$APP_ORIGIN/dashboard" ]]
+[[ "$(curl -sS -L -o /dev/null -w '%{url_effective}' -b ctnp-dashboard-approval=invalid "$APP_ORIGIN/")" = "$APP_ORIGIN/login" ]]
 browser open "$APP_ORIGIN/login"
 browser wait '#dashboard-username'
 browser fill '#dashboard-username' sales@example.test
@@ -65,7 +69,7 @@ browser click '[aria-label="Refresh AI insights"]'
 browser wait '.insight-loader'
 # The loader replaces the prior answer until the worker finishes.
 assert_loading() {
-  [[ "$(browser eval '!!document.querySelector(".insight-loader svg") && !document.querySelector(".insights :is(.insight-copy, .insight-layout, aside, details, .insight-footer)") && !document.querySelector(".insights").innerText.includes("Attendance rate decreased")')" = true ]]
+  [[ "$(browser eval '!!document.querySelector(".insight-loader .insight-circuit .insight-signal") && document.querySelector(".insight-loader [role=status]")?.textContent === "Analyzing...." && !document.querySelector(".insights :is(.insight-copy, .insight-layout, aside, details, .insight-footer)") && !document.querySelector(".insights").innerText.includes("Attendance rate decreased")')" = true ]]
 }
 assert_loading
 sleep 6

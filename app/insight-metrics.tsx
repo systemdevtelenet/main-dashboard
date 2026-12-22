@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { ChartNoAxesColumn, ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { Finding } from "../insights/engine";
 import { agentCount, sampleUnit } from "../insights/presentation";
 import type { Evidence } from "../insights/metrics";
@@ -33,7 +33,14 @@ function MetricComparison({ item }: { item: Evidence }) {
     <section className="metric-comparison">
       {/* Pair the metric name with its change in percentage points or native units. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold leading-snug text-slate-800">{label}</h4>
+        <h4 className="flex items-center gap-2 font-semibold leading-snug text-slate-900">
+          <ChartNoAxesColumn
+            size={17}
+            aria-hidden="true"
+            className="shrink-0 text-indigo-600"
+          />
+          {label}
+        </h4>
         <span
           className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}
         >
@@ -80,7 +87,7 @@ function MetricComparison({ item }: { item: Evidence }) {
                 className={
                   i
                     ? "text-right text-sm font-medium text-slate-600"
-                    : "text-right text-xl font-semibold leading-none tracking-tight text-slate-950"
+                    : "text-right text-base font-semibold leading-none tracking-tight text-slate-950"
                 }
               >
                 {value}
@@ -118,7 +125,7 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
   return (
     <aside
       aria-label="Key metrics"
-      className="insight-metrics rounded-xl p-4 text-sm tabular-nums sm:p-5"
+      className="insight-metrics text-sm tabular-nums"
     >
       <h3 className="sr-only">Key metrics</h3>
       <MetricComparison item={primary} />
@@ -126,23 +133,18 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
       {context ? (
         <MetricComparison item={context} />
       ) : (
-        <section className="metric-comparison">
-          <h4 className="mb-2 font-semibold text-slate-800">
-            {evaluated ? "Agents evaluated" : "Sample size"}
-          </h4>
-          <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-3 text-sm">
-            {readings.map((reading, i) => (
-              <div key={i}>
-                <dt>{i ? "Previous" : "Current"}</dt>
-                <dd className="mt-1">
-                  <strong className="mr-1 text-lg font-semibold text-slate-900">
-                    {(evaluated?.[i] ?? reading.n).toLocaleString("en-US")}
-                  </strong>
-                  {!evaluated && sampleUnit(primary)}
-                </dd>
-              </div>
-            ))}
-          </dl>
+        <section className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+          <h4>{evaluated ? "Agents evaluated" : "Sample size"}</h4>
+          <strong className="text-slate-700">
+            <span className="sr-only">Current </span>
+            {(evaluated?.[0] ?? primary.now.n).toLocaleString("en-US")}
+          </strong>
+          vs{" "}
+          <span>
+            <span className="sr-only">Previous </span>
+            {(evaluated?.[1] ?? primary.base.n).toLocaleString("en-US")}
+          </span>
+          {!evaluated && sampleUnit(primary)}
         </section>
       )}
     </aside>

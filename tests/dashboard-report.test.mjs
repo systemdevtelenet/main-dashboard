@@ -261,6 +261,21 @@ test("only the seven clients reach account rows, QA series and traffic scopes", 
   );
 });
 
+test("independent report reads start before the accounts query resolves", async () => {
+  const db = mockDatabase();
+  const started = new Set();
+  const from = db.from.bind(db);
+  db.from = (table) => {
+    started.add(table);
+    return from(table);
+  };
+  const report = readSources(db, day, day, day);
+  const concurrent = ["accounts", "employee_assignments", "employees", "evaluations"]
+    .every((table) => started.has(table));
+  await report;
+  assert.ok(concurrent);
+});
+
 test("database reads page through the server limit and reject partial reports", async () => {
   // Cross two page boundaries so a later request can fail after earlier rows were received.
   const values = Array.from({ length: 2101 }, (_, id) => ({ id }));

@@ -18,7 +18,9 @@ export async function proxy(request: NextRequest) {
         response.headers.set(key, value);
     },
   });
-  await client.auth.getClaims();
+  // Refresh expiring cookies only. Never use session data for authorization.
+  // currentExecutive verifies the token and current user on every protected read.
+  await client.auth.getSession();
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
@@ -26,7 +28,6 @@ export async function proxy(request: NextRequest) {
 // Limit session processing to the sign-in, dashboard and reporting routes.
 export const config = {
   matcher: [
-    "/",
     "/login",
     "/dashboard",
     "/api/dashboard/:path*",

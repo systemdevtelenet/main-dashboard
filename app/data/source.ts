@@ -35,7 +35,7 @@ export async function readSources(
   today: string,
 ): Promise<Sources> {
   const exact = { count: "exact" as const };
-  const accounts = await pages<Sources["accounts"][number]>((a, b) =>
+  const accountQuery = pages<Sources["accounts"][number]>((a, b) =>
     db
       .from("accounts")
       .select("account_id,account_code,is_active", exact)
@@ -53,6 +53,7 @@ export async function readSources(
   );
   // Fetch report inputs together. Roster reconstruction also needs events outside the selected window.
   const [
+    accounts,
     employees,
     assignments,
     events,
@@ -62,6 +63,7 @@ export async function readSources(
     history,
     traffic,
   ] = await Promise.all([
+    accountQuery,
     pages<Sources["employees"][number]>((a, b) =>
       db
         .from("employees")
@@ -124,7 +126,9 @@ export async function readSources(
             .order("history_id")
             .range(a, b),
         ),
-    readTraffic(db, accounts, assignmentQuery, start, end),
+    accountQuery.then((rows) =>
+      readTraffic(db, rows, assignmentQuery, start, end),
+    ),
   ]);
   return {
     accounts,

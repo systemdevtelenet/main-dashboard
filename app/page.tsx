@@ -1,9 +1,10 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { currentExecutive } from "./auth/access";
+import { proofCookie } from "./auth/proof";
 
 export const dynamic = "force-dynamic";
 
-// Resolve the landing route from the current request's dashboard approval.
+// Route by cookie presence only. The destination verifies the session and role.
 export default async function Home() {
-  redirect((await currentExecutive()) ? "/dashboard" : "/login");
-  }
+  redirect((await cookies()).has(proofCookie) ? "/dashboard" : "/login");
+}

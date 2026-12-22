@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useEffectEvent, useState } from "react";
 import InsightMetrics, { chartContext } from "./insight-metrics";
-import TelenetAiLoader from "./graphs/telenet-ai-loader";
 import {
   CalendarDays,
   ArrowRight,
+  Activity,
+  CircleAlert,
   ChevronDown,
   Clock3,
   Lightbulb,
@@ -210,90 +211,87 @@ function HighlightNumbers({ text }: { text: string }) {
   );
 }
 
-function FindingSummary({
-  item,
-  compact = false,
-}: {
-  item: Finding;
-  compact?: boolean;
-}) {
-  const action = nextStep(item);
+function Periods({ item }: { item: Finding }) {
   const { base, now } = item.evidence;
   return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500">
+      <CalendarDays size={14} aria-hidden="true" />
+      <span>
+        <span className="sr-only">Previous period </span>
+        {period(base)}
+      </span>
+      <ArrowRight size={14} aria-hidden="true" />
+      <span>
+        <span className="sr-only">Current period </span>
+        {period(now)}
+      </span>
+      {now.through && <span>Both through {now.through}</span>}
+    </div>
+  );
+}
+
+function Recommendation({ item }: { item: Finding }) {
+  return (
+    <div className="insight-recommendation">
+      <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+        <Lightbulb
+          className="shrink-0 text-amber-600"
+          size={17}
+          aria-hidden="true"
+        />
+        Next step for {item.owner}
+      </h3>
+      <p className="mt-1.5">
+        <HighlightNumbers text={nextStep(item) + "."} />
+      </p>
+    </div>
+  );
+}
+
+function FindingSummary({ item }: { item: Finding }) {
+  return (
     <div className="mt-2 space-y-3">
-      {/* Show both windows and any shared intraday cutoff before the comparison. */}
-      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-slate-500">
-        <CalendarDays size={14} aria-hidden="true" />
-        <span>
-          <span className="sr-only">Previous period </span>
-          {period(base)}
-        </span>
-        <ArrowRight size={14} aria-hidden="true" />
-        <span>
-          <span className="sr-only">Current period </span>
-          {period(now)}
-        </span>
-        {now.through && <span>Both through {now.through}</span>}
-      </div>
-      {!compact && (
-        <p>
-          <HighlightNumbers text={describeChange(item.evidence)} />
-        </p>
-      )}
+      <Periods item={item} />
+      <p>
+        <HighlightNumbers text={describeChange(item.evidence)} />
+      </p>
       <p>
         <HighlightNumbers text={explainFinding(item)} />
       </p>
-      <div className="flex items-start gap-2.5 rounded-xl bg-indigo-50/60 px-3.5 py-3">
-        <Lightbulb
-          className="mt-0.5 shrink-0 text-indigo-600"
-          size={18}
-          aria-hidden="true"
-        />
-        <p>
-          <strong className="block text-sm font-semibold text-indigo-800">
-            Next step for {item.owner}
-          </strong>
-          <HighlightNumbers text={action + "."} />
-        </p>
-      </div>
+      <Recommendation item={item} />
     </div>
   );
 }
 
 function LeadAnswer({ lead }: { lead: Finding }) {
-  const { scope, domain } = lead.evidence.metric;
-  // The metadata row already identifies the scope, so omit that prefix from the headline.
-  const title = lead.title.startsWith(scope + " · ")
-    ? lead.title.slice(scope.length + 3)
-    : lead.title;
+  const { scope } = lead.evidence.metric;
+  const title =
+    scope === "Organization" && lead.title.startsWith(scope + " · ")
+      ? lead.title.slice(scope.length + 3)
+      : lead.title;
+  const concern =
+    lead.critical || (lead.favorable === false && lead.state !== "IMPROVING");
+  const Icon = concern ? CircleAlert : Activity;
   return (
     <>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px] font-medium text-slate-500">
-        <strong
+      <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+        <Icon
+          size={17}
+          aria-hidden="true"
           className={
-            lead.critical ||
-            (lead.favorable === false && lead.state !== "IMPROVING")
-              ? "text-rose-700"
-              : lead.favorable || lead.state === "IMPROVING"
-                ? "text-emerald-700"
-                : "text-indigo-700"
+            concern ? "shrink-0 text-rose-600" : "shrink-0 text-indigo-600"
           }
-        >
-          {lead.type}
-        </strong>
-        <span aria-hidden="true" className="text-slate-300">
-          ·
+        />
+        <span>
+          {lead.critical && (
+            <strong className="text-rose-700">Critical · </strong>
+          )}
+          {title}
         </span>
-        <span>{domain}</span>
-        <span aria-hidden="true" className="text-slate-300">
-          ·
-        </span>
-        <span>{scope}</span>
-      </div>
-      <h3 className="text-[clamp(1.25rem,1.8vw,1.625rem)] leading-tight font-semibold tracking-[-.035em] text-slate-950">
-        {title}
       </h3>
-      <FindingSummary item={lead} compact />
+      <p className="mt-1.5">
+        <HighlightNumbers text={explainFinding(lead)} />
+      </p>
     </>
   );
 }
@@ -395,10 +393,10 @@ export function FindingDetails({
   );
 }
 // Data checks can finish without a new model call, so show their timestamps independently.
-function MonitoringFooter({ data }: { data: Briefing }) {
+function MonitoringTimes({ data }: { data: Briefing }) {
   if (!data.checked && !data.analyzed) return null;
   return (
-    <footer className="insight-footer">
+    <div className="mt-3 text-xs text-slate-500">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {data.checked && (
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
@@ -416,7 +414,7 @@ function MonitoringFooter({ data }: { data: Briefing }) {
           </span>
         )}
       </div>
-    </footer>
+    </div>
   );
 }
 
@@ -430,6 +428,7 @@ export default function LiveInsights({
   onDiscuss?: () => void;
 }) {
   const { data, error, notice, review, loading } = feed;
+  const [expanded, setExpanded] = useState(true);
   const firstReview = data?.onDemand && !data.checked;
   const [lead, ...others] = data?.top ?? [];
   // Leave findings already featured in the briefing out of the additional list.
@@ -457,26 +456,32 @@ export default function LiveInsights({
     <section className="panel insights" aria-labelledby="ai-insights-title">
       {/* Worker status and controls remain available across loading and result states. */}
       <header className="insight-header flex flex-wrap items-center gap-2 sm:gap-3">
-        <h2
-          id="ai-insights-title"
-          className="flex items-center gap-2.5 text-lg sm:text-xl font-semibold tracking-tight"
-        >
-          <span className="insight-mark">
-            <Sparkles size={20} fill="currentColor" />
-          </span>
-          AI Insights
-        </h2>
-        <div className="flex flex-wrap items-center gap-2 empty:hidden max-sm:order-last max-sm:basis-full">
-          {!loading && lead?.evidence.metric.days === 7 && (
-            <span
-              className="insight-status"
-              title="Latest 7 days compared with the previous 7 days"
-            >
-              <CalendarDays size={14} aria-hidden="true" />
-              Weekly
+        <h2 id="ai-insights-title">
+          <button
+            type="button"
+            className="flex items-center gap-2 sm:gap-3 text-base font-bold tracking-tight rounded-xl"
+            aria-expanded={expanded}
+            aria-controls="insight-body"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <span className="insight-mark">
+              <Sparkles size={20} aria-hidden="true" />
             </span>
-          )}
-          {status !== "Partial coverage" && (
+            AI Insights
+            {(loading || lead?.evidence.metric.days === 7) && (
+              <span className="insight-status">
+                {loading ? "Updating" : "Weekly"}
+              </span>
+            )}
+            <ChevronDown
+              aria-hidden="true"
+              size={16}
+              className={expanded ? "rotate-180" : ""}
+            />
+          </button>
+        </h2>
+        <div className="flex items-center empty:hidden max-sm:order-last max-sm:basis-full">
+          {!loading && status !== "Partial coverage" && (
             <span role="status" className="insight-status" data-tone={tone}>
               {status}
             </span>
@@ -494,154 +499,235 @@ export default function LiveInsights({
               loading ||
               status === "Monitoring delayed"
             }
-            onClick={() => review()}
+            onClick={() => {
+              setExpanded(true);
+              void review();
+            }}
           >
             <RefreshCw
               size={15}
               className={loading ? "motion-safe:animate-spin" : ""}
             />
-            <span className="max-sm:sr-only">Refresh</span>
           </button>
-          {onDiscuss && (
-            <button
-              className="control compact discuss"
-              aria-controls="ai-discussion"
-              title="Discuss dashboard"
-              aria-expanded={discussionOpen}
-              onClick={onDiscuss}
-            >
-              <MessageCircle size={15} />
-              <span className="max-sm:sr-only">Discuss dashboard</span>
-            </button>
-          )}
+          {/* Keep Refresh in place while a filter change reloads the report. */}
+          <button
+            className="control compact discuss disabled:cursor-not-allowed disabled:opacity-65"
+            aria-controls={onDiscuss ? "ai-discussion" : undefined}
+            title="Discuss dashboard"
+            aria-expanded={discussionOpen}
+            disabled={!onDiscuss || loading}
+            onClick={onDiscuss}
+          >
+            <MessageCircle size={15} />
+            <span className="max-sm:sr-only">Discuss dashboard</span>
+          </button>
         </div>
       </header>
-      {/* Replace the whole response during a review, including evidence, metrics and timestamps. */}
-      {loading && (
-        <div className="insight-loader">
-          <TelenetAiLoader />
-        </div>
-      )}
-      {!loading && notice && (
-        <p
-          role="status"
-          className="mt-2 w-fit rounded-lg border border-indigo-100 bg-white/90 px-3 py-2 text-sm text-slate-600"
+      <div
+        id="insight-body"
+        hidden={!expanded}
+        className={loading ? "insight-loader" : undefined}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 320 64"
+          className="insight-circuit"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.2"
         >
-          {notice}
-        </p>
-      )}
-      {!loading && (
-        <div className="mt-5 text-[15px] leading-6 text-slate-600">
-          {/* The narrative and comparison panel share the same highest-ranked finding. */}
-          <div className={lead ? "insight-layout" : undefined}>
-            <div className="min-w-0">
-              {/* A new finding starts a fresh animation. Polls with the same ID keep their progress. */}
-              <div className="insight-copy" key={lead?.id ?? status}>
-                {lead ? (
-                  <LeadAnswer lead={lead} />
-                ) : data?.onDemand ? (
-                  <p>
-                    {firstReview
-                      ? "The analysis did not finish. Select Refresh to try again."
-                      : data.eligible
-                        ? "No findings could be verified for these periods."
-                        : "There is not enough comparable data for an analysis yet."}
-                  </p>
-                ) : (
-                  <>
-                    <h3 className="mb-1.5 text-[clamp(1.375rem,1.8vw,1.75rem)] leading-tight font-semibold tracking-[-.035em] text-slate-900">
-                      {error || !data?.checked
-                        ? "No verified briefing is available yet."
-                        : status === "AI budget paused"
-                          ? "AI review paused at the token limit."
-                          : stable
-                            ? `No alerts across ${data?.eligible} ${data?.eligible === 1 ? "comparison" : "comparisons"}`
-                            : "No validated findings are available yet."}
-                    </h3>
-                    {error ? (
-                      <p>Updates will resume automatically when connected.</p>
-                    ) : status !== "AI budget paused" &&
-                      !stable &&
-                      !coverage ? (
-                      <p>
-                        Waiting for enough comparable data to publish a
-                        briefing.
-                      </p>
-                    ) : null}
-                  </>
-                )}
-                {status === "AI budget paused" && (
-                  <p>
-                    Monitoring continues. Eligible data will be reviewed again
-                    after the budget resets.
-                  </p>
-                )}
-                {coverage && !lead && <p id="insight-warnings">{coverage}</p>}
-              </div>
-              {/* Keep supporting evidence collapsed by default except for critical findings. */}
-              {lead && (
-                <details
-                  className="group mt-3"
-                  open={lead.critical || undefined}
-                >
-                  <summary className="inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-indigo-700">
-                    <span className="group-open:hidden">View details</span>
-                    <span className="hidden group-open:inline">
-                      Hide details
-                    </span>
-                    <ChevronDown size={15} className="group-open:rotate-180" />
-                  </summary>
-                  {coverage && (
-                    <p
-                      id="insight-warnings"
-                      className="mt-2 text-sm text-amber-800"
-                    >
-                      {coverage}
+          {[false, true].map((mirror) => (
+            <g
+              key={String(mirror)}
+              transform={mirror ? "translate(320 0) scale(-1 1)" : undefined}
+            >
+              {[
+                "M44 12 H100 L114 26 H144",
+                "M12 32 H144",
+                "M68 52 H108 L122 38 H144",
+              ].map((trace, index) => (
+                <g key={trace}>
+                  <path d={trace} opacity="0.25" />
+                  <path
+                    className="insight-signal"
+                    d={trace}
+                    pathLength="100"
+                    strokeLinecap="round"
+                    strokeWidth="2"
+                    style={{
+                      animationDelay: `-${index * 1.3 + (mirror ? 0.6 : 0)}s`,
+                    }}
+                  />
+                </g>
+              ))}
+              <g fill="currentColor" stroke="none">
+                <circle cx="44" cy="12" r="3" />
+                <circle cx="12" cy="32" r="2.5" />
+                <circle cx="68" cy="52" r="2.5" />
+              </g>
+            </g>
+          ))}
+          <rect
+            x="144"
+            y="16"
+            width="32"
+            height="32"
+            rx="9"
+            fill="currentColor"
+            fillOpacity="0.1"
+            strokeOpacity="0.45"
+          />
+          <path
+            d="M160 21 Q161 31 171 32 Q161 33 160 43 Q159 33 149 32 Q159 31 160 21Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+        <span
+          role="status"
+          className={
+            loading
+              ? "block pb-3 text-center text-sm font-medium text-indigo-600"
+              : "sr-only"
+          }
+        >
+          {loading ? "Analyzing...." : ""}
+        </span>
+        {!loading && notice && (
+          <p
+            role="status"
+            className="mt-2 w-fit rounded-lg border border-indigo-100 bg-white/90 px-3 py-2 text-sm text-slate-600"
+          >
+            {notice}
+          </p>
+        )}
+        {!loading && (
+          <div className="text-sm leading-relaxed text-slate-600">
+            {/* The narrative and comparison panel share the same highest-ranked finding. */}
+            <div className={lead ? "insight-layout" : undefined}>
+              <div className="min-w-0">
+                {/* A new finding starts a fresh animation. Polls with the same ID keep their progress. */}
+                <div className="insight-copy" key={lead?.id ?? status}>
+                  {lead ? (
+                    <LeadAnswer lead={lead} />
+                  ) : data?.onDemand ? (
+                    <p>
+                      {firstReview
+                        ? "The analysis did not finish. Select Refresh to try again."
+                        : data.eligible
+                          ? "No findings could be verified for these periods."
+                          : "There is not enough comparable data for an analysis yet."}
+                    </p>
+                  ) : (
+                    <>
+                      <h3 className="mb-1.5 text-[clamp(1.375rem,1.8vw,1.75rem)] leading-tight font-semibold tracking-[-.035em] text-slate-900">
+                        {error || !data?.checked
+                          ? "No verified briefing is available yet."
+                          : status === "AI budget paused"
+                            ? "AI review paused at the token limit."
+                            : stable
+                              ? `No alerts across ${data?.eligible} ${data?.eligible === 1 ? "comparison" : "comparisons"}`
+                              : "No validated findings are available yet."}
+                      </h3>
+                      {error ? (
+                        <p>Updates will resume automatically when connected.</p>
+                      ) : status !== "AI budget paused" &&
+                        !stable &&
+                        !coverage ? (
+                        <p>
+                          Waiting for enough comparable data to publish a
+                          briefing.
+                        </p>
+                      ) : null}
+                    </>
+                  )}
+                  {status === "AI budget paused" && (
+                    <p>
+                      Monitoring continues. Eligible data will be reviewed again
+                      after the budget resets.
                     </p>
                   )}
-                  <FindingDetails item={lead} showSummary={false} />
-                  <p className="text-sm">
-                    Reporting periods are independent of dashboard filters.
-                  </p>
-                </details>
+                  {coverage && !lead && <p id="insight-warnings">{coverage}</p>}
+                </div>
+              </div>
+              {lead && (
+                <>
+                  <InsightMetrics lead={lead} />
+                  <Recommendation item={lead} />
+                  <footer className="insight-footer">
+                    <Periods item={lead} />
+                    {/* Keep supporting evidence collapsed by default except for critical findings. */}
+
+                    <details
+                      className="group insight-details"
+                      open={lead.critical || undefined}
+                    >
+                      <summary className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-indigo-700">
+                        <span className="group-open:hidden">View details</span>
+                        <span className="hidden group-open:inline">
+                          Hide details
+                        </span>
+                        <ChevronDown
+                          size={15}
+                          className="group-open:rotate-180"
+                        />
+                      </summary>
+                      <p className="mt-3 text-sm font-semibold">
+                        {lead.type} · {lead.evidence.metric.domain} ·{" "}
+                        {lead.evidence.metric.scope}
+                      </p>
+                      {coverage && (
+                        <p
+                          id="insight-warnings"
+                          className="mt-2 text-sm text-amber-800"
+                        >
+                          {coverage}
+                        </p>
+                      )}
+                      <FindingDetails item={lead} showSummary={false} />
+                      <p className="text-sm">
+                        Reporting periods are independent of dashboard filters.
+                      </p>
+                      {data && <MonitoringTimes data={data} />}
+                    </details>
+                  </footer>
+                </>
               )}
             </div>
-            {/* Without a lead there is no validated metric to compare. */}
-            {lead && <InsightMetrics lead={lead} />}
+            {/* Secondary findings open independently of the main observation. */}
+            {others.map((item) => (
+              <details
+                className="mt-3 border-t border-indigo-100 pt-3"
+                key={item.issue}
+                open={item.critical || undefined}
+              >
+                <summary className="cursor-pointer text-sm font-medium text-slate-800">
+                  {item.type} · {item.title}{" "}
+                  <span className="whitespace-nowrap font-normal text-slate-500 max-sm:block max-sm:pl-4">
+                    {period(item.evidence.now)}
+                  </span>
+                </summary>
+                <FindingDetails item={item} />
+              </details>
+            ))}
+            {extra.length > 0 && (
+              <details className="mt-2">
+                <summary className="cursor-pointer">
+                  Other monitored developments ({extra.length})
+                </summary>
+                {extra.map((f) => (
+                  <details key={f.issue}>
+                    <summary className="mt-2 cursor-pointer">{f.title}</summary>
+                    <FindingDetails item={f} />
+                  </details>
+                ))}
+              </details>
+            )}
           </div>
-          {/* Secondary findings open independently of the main observation. */}
-          {others.map((item) => (
-            <details
-              className="mt-3 border-t border-indigo-100 pt-3"
-              key={item.issue}
-              open={item.critical || undefined}
-            >
-              <summary className="cursor-pointer text-sm font-medium text-slate-800">
-                {item.type} · {item.title}{" "}
-                <span className="whitespace-nowrap font-normal text-slate-500 max-sm:block max-sm:pl-4">
-                  {period(item.evidence.now)}
-                </span>
-              </summary>
-              <FindingDetails item={item} />
-            </details>
-          ))}
-          {extra.length > 0 && (
-            <details className="mt-2">
-              <summary className="cursor-pointer">
-                Other monitored developments ({extra.length})
-              </summary>
-              {extra.map((f) => (
-                <details key={f.issue}>
-                  <summary className="mt-2 cursor-pointer">{f.title}</summary>
-                  <FindingDetails item={f} />
-                </details>
-              ))}
-            </details>
-          )}
-        </div>
-      )}
-      {/* Show check times only alongside the response they describe. */}
-      {!loading && data && <MonitoringFooter data={data} />}
+        )}
+        {/* Show check times only alongside the response they describe. */}
+        {!loading && !lead && data && <MonitoringTimes data={data} />}
+      </div>
     </section>
   );
 }

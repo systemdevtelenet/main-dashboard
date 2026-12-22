@@ -229,22 +229,48 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  --insight-x: 24px;
-  padding: 0 var(--insight-x) 16px;
+  --insight-x: 20px;
+  background: linear-gradient(135deg, #eef2ff, white 48%, #f0f9ff);
+  padding: 0 var(--insight-x);
   border: 0;
   border-radius: 14px;
 }
 .insight-header {
-  padding-block: 14px;
-  border-bottom: 1px solid #e8edf4;
+  position: relative;
+  padding-block: 16px;
+}
+#insight-body {
+  position: relative;
+  min-height: 6rem;
+  padding-bottom: 14px;
+}
+.insight-circuit {
+  position: absolute;
+  left: 50%;
+  top: -34px;
+  height: 3.5rem;
+  transform: translate(-50%, -50%);
+  color: #6366f1;
+  width: 18rem;
+  pointer-events: none;
+}
+.insight-signal {
+  stroke-dasharray: 9 110;
+  stroke-dashoffset: 10;
+}
+@media (max-width: 959px) {
+  #insight-body { margin-top: 2rem; }
+  .insight-circuit {
+    top: -24px;
+    width: 11rem;
+  }
 }
 .insight-metrics {
   min-width: 0;
-  background: #f8f9fc;
 }
 .metric-comparison + .metric-comparison {
-  margin-top: 17px;
-  padding-top: 17px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid #dfe2f5;
 }
 /* Current and previous readings share the label, bar and value columns. */
@@ -252,7 +278,7 @@
   display: grid;
   grid-template-columns: auto minmax(20px,1fr) auto;
   align-items: center;
-  gap: 8px 12px;
+  gap: 4px 12px;
 }
 .metric-fill {
   background: #635bdb;
@@ -280,7 +306,7 @@
   height: 35px;
   border-radius: 11px;
   color: white;
-  background: linear-gradient(135deg, #837afb, #5143d9);
+  background: linear-gradient(135deg, #7c3aed, #4f46e5, #0ea5e9);
   box-shadow: 0 3px 7px #5145bd24;
 }
 /* Monitoring status uses its own palette, independent of account health. */
@@ -289,11 +315,10 @@
   align-items: center;
   gap: 6px;
   padding: 4px 9px;
-  color: #4b4792;
-  background: #edecff;
-  border: 1px solid #dddcfb;
+  color: #3730a3;
+  background: #e0e7ff;
   border-radius: 20px;
-  font-size: 0.875rem;
+  font-size: 11px;
   line-height: 1.25;
   font-weight: 600;
 }
@@ -322,28 +347,34 @@
 }
 /* Header actions and their pressed, keyboard focus and compact mobile states. */
 .insight-actions .control {
-  font-size: 0.875rem;
+  font-size: 12px;
   height: 36px;
-  border-radius: 10px;
-  padding-inline: 13px;
+  border-radius: 12px;
+  padding-inline: 14px;
   font-weight: 600;
 }
-.insight-actions .control:focus:not(:focus-visible) {
-  outline: none;
+.insight-actions .control:first-child {
+  width: 36px;
+  padding: 0;
+  color: #4338ca;
+  border-color: #c7d2fe;
 }
-.insight-actions .discuss[aria-expanded="true"] {
-  background: #4035b7;
+.insight-actions .discuss {
+  background: linear-gradient(100deg, #4338ca, #2563eb);
 }
-/* Keep the data check and model analysis times visually distinct from the response. */
+.insight-actions .discuss:is(:hover, [aria-expanded="true"]) {
+  filter: brightness(1.1);
+}
 .insight-footer {
-  border-top: 1px solid #e8eaf3;
-  padding-top: 12px;
-  margin-top: 16px;
-  font-size: 0.8125rem;
-  color: #5c6981;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
 }
-.insight-footer time {
-  font-variant-numeric: tabular-nums;
+.insight-details[open] {
+  flex-basis: 100%;
 }
 @media (max-width: 639px) {
   .insight-actions .control {
@@ -361,25 +392,36 @@
 }
 
 /* The loading region occupies the full card width during initial reads and manual reviews. */
-.insight-loader {
-  display: grid;
-  place-items: center;
-  min-height: 132px;
+.insight-loader .insight-circuit {
+  top: calc(50% - 1rem);
+  width: min(85%, 22rem);
+  filter: drop-shadow(0 0 6px rgb(99 102 241 / 45%));
 }
-/* Stack analysis and metrics by default, then reserve a separate column on wide screens. */
+.insight-loader > [role="status"] {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(50% + 0.75rem);
+}
+/* Follow the Quality dashboard's three-topic layout. */
 .insight-layout {
   display: grid;
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 14px;
 }
-@media (min-width: 960px) {
+.insight-layout > :is(.insight-metrics, .insight-recommendation) {
+  border-top: 1px solid #c7d2feaa;
+  padding-top: 14px;
+}
+@media (min-width: 1024px) {
   .insight-layout {
-    grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
-    gap: clamp(24px, 3vw, 48px);
+    grid-template-columns: 1.15fr 1fr 1fr;
+    column-gap: 20px;
   }
-}
-.insight-copy p {
-  max-width: 90ch;
+  .insight-layout > :is(.insight-metrics, .insight-recommendation) {
+    padding: 0 0 0 20px;
+    border-top: 0;
+    border-left: 1px solid #c7d2feaa;
+  }
 }
 @keyframes insight-appear {
   from { opacity: 0; transform: translateY(3px); }
@@ -406,7 +448,19 @@
 
 /* Keep the final layout visible when the user requests reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .insight-frame {
+  .insight-circuit {
+    transition: top 480ms cubic-bezier(.22, 1, .36, 1), width 480ms, filter 350ms;
+  }
+  .insight-loader .insight-signal {
+    animation-duration: 1.25s;
+  }
+  .insight-signal {
+    animation: transmit 4s ease-in-out infinite;
+  }
+  @keyframes transmit {
+    75%, 100% { stroke-dashoffset: -101; }
+  }
+  .insight-frame:has([aria-controls="insight-body"][aria-expanded="true"]) {
     animation: insight-orbit 7s linear infinite;
   }
   @keyframes insight-orbit {

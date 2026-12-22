@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+export const proofCookie = "ctnp-dashboard-approval";
+
 // Preserve the employee code as text so leading zeros remain significant.
 export function matchesPassword(password: string, code: string) {
   if (!code.trim()) return false;

@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { matchesProof, sessionProof } from "./proof";
+import { matchesProof, proofCookie, sessionProof } from "./proof";
 import { configured } from "./config";
 import { serverDatabase } from "../data/client";
 import type { User } from "@supabase/supabase-js";
@@ -17,8 +17,6 @@ export async function executiveFor(user: User | null) {
   const directory = serverDatabase();
   return lookupExecutive(directory, email);
 }
-
-export const proofCookie = "ctnp-dashboard-approval";
 
 // Each protected read verifies the session, directory eligibility and dashboard approval.
 export async function currentExecutive() {
