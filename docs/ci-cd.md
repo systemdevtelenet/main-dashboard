@@ -1,6 +1,18 @@
 # Dashboard CI/CD
 
-The [GitHub Actions workflow](../.github/workflows/ci-cd.yml) verifies pushes to branches, pull requests and manual runs. A successful push to `main` also publishes the tested Linux image to GitHub Container Registry (GHCR). Deployment to a running server is a separate step.
+The [GitHub Actions workflow](../.github/workflows/ci-cd.yml) verifies pushes to branches, pull requests and manual runs. A successful push to `main` also publishes the tested Linux image to GitHub Container Registry (GHCR). The existing Vercel Git integration deploys the website independently of these checks. This workflow does not gate Vercel deployment.
+
+## Pipeline
+
+```mermaid
+flowchart LR
+  A[Lint and types] --> C[Docker build]
+  B[Unit and integration tests] --> C
+  C --> D[Worker and Chrome smoke tests]
+  D --> E[Publish to GHCR on main]
+```
+
+Lint and tests start in parallel. Both must pass before the build starts. Each build uploads one Linux AMD64 image archive for one day. The smoke test and publish jobs verify the image ID against the build output before using it.
 
 ## Verification
 
@@ -25,11 +37,11 @@ INSIGHTS_TEST_IMAGE=main-dashboard:check bash tests/insights-browser.sh
 
 ## Delivery
 
-The verification job has read-only repository access. On a push to `main`, it uploads the tested image archive for one day. The publish job checks the Docker image ID before signing in to GHCR with the workflow's built-in `GITHUB_TOKEN`. Only that job gets `packages: write`. The repository must allow Actions to publish the package. If a package with this name already exists, grant this repository write access in the package settings.
+The first four jobs have read-only repository access. Only the publish job gets `packages: write` and signs in to GHCR using the workflow’s built-in `GITHUB_TOKEN`. Each tag gets up to three attempts with 10 and 30 second delays. The job checks the remote image configuration digest against the tested archive. The repository must allow Actions to publish the package. If a package with this name already exists, grant this repository write access in the package settings.
 
 - Use `ghcr.io/systemdevtelenet/main-dashboard:sha-<full-commit-sha>` to select a particular build. The workflow summary lists the published tag.
 - The `main` tag follows a passing build when its commit is still the head of `main`.
-- A manual run checks the selected revision without publishing. To retry delivery, rerun the original push workflow.
+- A manual run checks the selected revision without publishing. To retry delivery after the one-day artifact expires, rerun all jobs on the original push workflow.
 
 ## Running a release
 
