@@ -158,13 +158,13 @@ export default function LoginForm({ enabled }: { enabled: boolean }) {
         <div className="relative z-10 mx-auto flex h-auto min-h-full w-full max-w-[34rem] flex-col justify-center">
           <div className="mb-2 flex justify-center">
             <Image
-              src="/telenet-logo.gif"
+              src="/logo.png"
               alt="Telenet"
-              width={590}
-              height={309}
+              width={300}
+              height={138}
               unoptimized
               priority
-              className="h-auto w-32"
+              className="h-auto w-[220px] max-w-full -translate-y-6"
             />
           </div>
 

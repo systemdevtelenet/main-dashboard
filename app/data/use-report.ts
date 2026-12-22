@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Period, Report } from "./report";
+import type { Period, Report as BaseReport } from "./report";
+type Report = BaseReport & {
+  discussion: { snapshot: string; signature: string };
+};
 
 export function useReport(month: string, period: Period) {
   const [snapshot, setSnapshot] = useState<{ report: Report; at: string }>();

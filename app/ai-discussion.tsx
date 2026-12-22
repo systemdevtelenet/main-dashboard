@@ -17,14 +17,17 @@ import {
 import { useTypewriter } from "./use-typewriter";
 import InsightWaves from "./insight-waves";
 
-import { percent, type Report } from "./data/report";
-import { observations } from "./insight-typewriter";
+import type { Report } from "./data/report";
 
 type Message = { id: number; role: "assistant" | "user"; text: string };
 
 const starters = [
   { text: "Summarize the workforce", label: "Workforce", icon: Users },
-  { text: "How is QA performing?", label: "QA", icon: ChartNoAxesCombined },
+  {
+    text: "What changed in QA and which accounts contributed?",
+    label: "QA",
+    icon: ChartNoAxesCombined,
+  },
   { text: "Show attendance", label: "Attendance", icon: ClipboardCheck },
   { text: "Show attrition", label: "Attrition", icon: UserMinus },
 ];
@@ -35,26 +38,6 @@ const dates = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
-
-// Discussion answers come from the selected report. Account matches take priority over topic keywords.
-function reply(question: string, report: Report) {
-  const items = observations(report);
-  const account = report.accounts.find((a) =>
-    question
-      .toUpperCase()
-      .split(/[^A-Z0-9-]+/)
-      .includes(a.name.toUpperCase()),
-  );
-  if (account)
-    return `${account.name} · QA ${percent(account.qa)}, attendance ${percent(account.attendance)}, ${report.estimated ? "estimated " : ""}attrition ${percent(account.attrition)}. ${account.checks} check-ins in ${report.range}. A dash means no data.`;
-  if (/qa|quality|score/i.test(question)) return items.quality;
-  if (/traffic|check.in/i.test(question)) return items.traffic;
-  if (/attendance|absen/i.test(question)) return items.attendance;
-  if (/exit|attrition|retention/i.test(question)) return items.retention;
-  if (/workforce|employee|active|trainee|staff/i.test(question))
-    return items.workforce;
-  return "Ask about workforce, QA, attendance, traffic lights, attrition, or a specific account code.";
-}
 
 function TypedReply({
   text,
@@ -100,7 +83,7 @@ export default function AiDiscussion({
   onClose,
   report,
 }: {
-  report: Report;
+  report: Report & { discussion: { snapshot: string; signature: string } };
   open: boolean;
   onClose: () => void;
 }) {
@@ -108,12 +91,16 @@ export default function AiDiscussion({
   const logRef = useRef<HTMLDivElement>(null);
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const pending = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  useEffect(() => () => pending.current?.abort(), []);
   const hasMessages = messages.length > 0;
 
   useEffect(() => {
     const log = logRef.current;
     if (open && log) log.scrollTop = log.scrollHeight;
-  }, [messages, open]);
+  }, [messages, open, busy, failure]);
 
   // Synchronize React state with the native dialog's focus and dismissal behavior.
   useEffect(() => {
@@ -123,20 +110,72 @@ export default function AiDiscussion({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  // Store both sides of the exchange together so each answer retains the report used at submission.
-  function ask(text: string) {
+  async function ask(text: string) {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    setMessages((current) => [
-      ...current,
-      { id: current.length, role: "user", text: trimmed },
-      {
-        id: current.length + 1,
-        role: "assistant",
-        text: reply(trimmed, report),
-      },
-    ]);
+    if (!trimmed || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setFailure("");
     setQuestion("");
+    setMessages([
+      ...messages,
+      { id: messages.length, role: "user", text: trimmed },
+    ]);
+    try {
+      const response = await fetch("/api/dashboard/discussion", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Dashboard-Discussion": "1",
+        },
+        body: JSON.stringify({
+          ...report.discussion,
+          question: trimmed,
+          history: messages.slice(-6).map(({ role, text }) => ({ role, text })),
+        }),
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(45000),
+        ]),
+      });
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
+      if (!response.ok) {
+        const reason =
+          response.status === 429
+            ? "AI request limit reached. Try again later."
+            : response.status === 503
+              ? "AI discussion is disabled or not configured."
+              : response.status === 413
+                ? "This conversation is too long. Start a new chat."
+                : response.status === 409 || response.status === 400
+                  ? "Reload the dashboard to refresh the report."
+                  : "AI could not answer. Try sending your question again.";
+        setFailure(reason);
+        throw Error();
+      }
+      const { answer } = await response.json();
+      if (!answer) throw Error();
+      setMessages((current) => [
+        ...current,
+        { id: current.length, role: "assistant", text: answer },
+      ]);
+    } catch {
+      if (!controller.signal.aborted) {
+        setFailure(
+          (current) =>
+            current || "Could not reach AI. Try sending your question again.",
+        );
+        setMessages(messages);
+        setQuestion(trimmed);
+      }
+    } finally {
+      pending.current = null;
+      setBusy(false);
+    }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -203,7 +242,7 @@ export default function AiDiscussion({
               Explore your report
             </h3>
             <p className="mx-auto mt-1 max-w-[310px] text-center text-sm leading-relaxed text-slate-600">
-              Choose a question or enter an account code to view its metrics.
+              Ask about trends, compare accounts or follow up on an answer.
             </p>
             <div
               className="mt-6 grid gap-2.5 [@media(max-height:700px)]:mt-3"
@@ -213,6 +252,7 @@ export default function AiDiscussion({
                 <button
                   key={text}
                   type="button"
+                  disabled={busy}
                   onClick={() => ask(text)}
                   className="panel group flex items-center gap-3 p-3 pr-4 text-left text-sm font-medium hover:border-indigo-300 hover:text-indigo-700 [@media(max-height:700px)]:py-2"
                 >
@@ -246,13 +286,13 @@ export default function AiDiscussion({
         {messages.map((message) => (
           <div
             key={message.id}
-            className={`w-fit max-w-[90%] rounded-2xl px-4 py-3 text-sm leading-relaxed wrap-anywhere ${message.role === "user" ? "ml-auto rounded-br-sm bg-[#5547d9] text-white" : "rounded-bl-sm border border-indigo-100 bg-white shadow-xs"}`}
+            className={`w-fit whitespace-pre-line max-w-[90%] rounded-2xl px-4 py-3 text-sm leading-relaxed wrap-anywhere ${message.role === "user" ? "ml-auto rounded-br-sm bg-[#5547d9] text-white" : "rounded-bl-sm border border-indigo-100 bg-white shadow-xs"}`}
           >
             {message.role === "assistant" ? (
               <>
                 <strong className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#5547d9]">
                   <Sparkles size={14} fill="currentColor" aria-hidden="true" />{" "}
-                  Dashboard
+                  Dashboard AI
                 </strong>
                 <TypedReply
                   text={message.text}
@@ -265,6 +305,11 @@ export default function AiDiscussion({
             )}
           </div>
         ))}
+        {busy && (
+          <p role="status" className="animate-pulse text-sm text-indigo-700">
+            Analyzing the selected report…
+          </p>
+        )}
       </div>
       {/* Keep the composer reachable while the conversation scrolls. */}
       <footer className="shrink-0 border-t border-indigo-100 bg-white p-4 sm:px-6">
@@ -277,6 +322,7 @@ export default function AiDiscussion({
               <button
                 key={text}
                 type="button"
+                disabled={busy}
                 onClick={() => ask(text)}
                 title={text}
                 className="rounded-full border border-indigo-100 bg-indigo-50/60 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
@@ -286,12 +332,19 @@ export default function AiDiscussion({
             ))}
           </div>
         )}
+        {failure && (
+          <p role="alert" className="mb-2 text-sm text-amber-900">
+            {failure}
+          </p>
+        )}
         {/* Typed questions and starter buttons share the same submission path. */}
         <form
           onSubmit={submit}
           className="flex gap-2 rounded-[15px] border border-slate-200 bg-white p-1.5 shadow-xs focus-within:border-indigo-400 focus-within:ring-3 focus-within:ring-indigo-50"
         >
           <input
+            disabled={busy}
+            maxLength={800}
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             aria-label="Ask about the dashboard"
@@ -300,7 +353,7 @@ export default function AiDiscussion({
           />
           <button
             type="submit"
-            disabled={!question.trim()}
+            disabled={busy || !question.trim()}
             aria-label="Send"
             className="control discuss disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -312,7 +365,21 @@ export default function AiDiscussion({
           id="ai-discussion-description"
           className="mt-2.5 text-center text-xs text-slate-500"
         >
-          Rule-based answers use the selected report’s totals.
+          Groq receives your question, recent chat and report aggregates. Leave
+          out personal details. Verify AI answers.
+          {hasMessages && (
+            <button
+              type="button"
+              disabled={busy}
+              className="ml-2 underline"
+              onClick={() => {
+                setMessages([]);
+                setFailure("");
+              }}
+            >
+              New chat
+            </button>
+          )}
         </p>
       </footer>
     </dialog>

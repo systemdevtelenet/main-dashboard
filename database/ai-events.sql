@@ -11,7 +11,7 @@ end $$;
 revoke all on function ctnp_ai.invalidate() from public;
 -- Install one statement trigger per available source, skipping tables absent from this deployment.
 do $$ declare t text; begin
- foreach t in array array['public.employees','public.statuses','public.employee_assignments','public.accounts','public.attendance_logs','public.employee_work_schedules','operation_system.employee_movement_history','operation_system.account_traffic_light_entries','qa_system.evaluations','training_hub_system.trainee_enrollments','training_hub_system.training_batches','training_hub_system.trainee_attendance','training_hub_system.training_sessions','training_hub_system.trainee_assessments'] loop
+ foreach t in array array['public.employees','public.statuses','public.positions','public.roles','public.employee_separation_history','public.employee_assignments','public.accounts','public.attendance_logs','public.employee_work_schedules','operation_system.employee_movement_history','operation_system.account_traffic_light_entries','qa_system.evaluations','training_hub_system.trainee_enrollments','training_hub_system.training_batches','training_hub_system.trainee_attendance','training_hub_system.training_sessions','training_hub_system.trainee_assessments'] loop
  if to_regclass(t) is not null then
  execute format('create or replace trigger ctnp_ai_invalidate after insert or update or delete or truncate on %s for each statement execute function ctnp_ai.invalidate()',to_regclass(t));
  end if;

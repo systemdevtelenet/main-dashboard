@@ -1,8 +1,6 @@
 "use client";
 import { useEffect, useEffectEvent, useState } from "react";
-import { useTypewriter } from "./use-typewriter";
 import InsightMetrics from "./insight-metrics";
-import InsightWaves from "./insight-waves";
 import TelenetAiLoader from "./graphs/telenet-ai-loader";
 import {
   CalendarDays,
@@ -146,7 +144,9 @@ export function useBriefing() {
           const stopped = body.status === "Monitoring delayed" || !body.checked;
           if (body.review === "failed" || stopped) {
             setNotice(
-              "The review was interrupted. Showing the latest available results.",
+              body.status === "AI budget paused"
+                ? "The review reached the AI token limit."
+                : "The review was interrupted. Showing the latest available results.",
             );
             setRequested("");
           } else if (body.review === "completed") {
@@ -183,61 +183,36 @@ export function useBriefing() {
   return { data, error, notice, review, loading };
 }
 
-// Keep the results, interpretation and action in the order used by the typing animation.
-function summaryLines(item: Finding) {
+function HighlightNumbers({ text }: { text: string }) {
+  return text.split(/(\b\d+(?:\.\d+)?%)/g).map((part, i) =>
+    i % 2 ? (
+      <strong className="font-semibold tabular-nums text-slate-900" key={i}>
+        {part}
+      </strong>
+    ) : (
+      part
+    ),
+  );
+}
+
+function FindingSummary({
+  item,
+  compact = false,
+}: {
+  item: Finding;
+  compact?: boolean;
+}) {
   const action =
     item.evidence.metric.key === "low_repeat" &&
     item.action ===
       "Review a sample of evaluations for recurring scoring issues"
       ? "Review evaluations below 90% and check which scoring criteria were missed more than once"
       : item.action;
-  return [
-    { label: "Results", text: describeChange(item.evidence) },
-    { label: "What this means", text: explainFinding(item) },
-    { label: "Next step for " + item.owner, text: action + "." },
-  ];
-}
-
-function TypedText({ text, count }: { text: string; count: number }) {
-  // Emphasize complete percentages only after this line finishes typing.
-  if (count >= text.length)
-    return text.split(/(\b\d+(?:\.\d+)?%)/g).map((part, i) =>
-      i % 2 ? (
-        <strong className="font-semibold tabular-nums text-slate-900" key={i}>
-          {part}
-        </strong>
-      ) : (
-        part
-      ),
-    );
-  return (
-    <>
-      {/* Give assistive technology the full sentence and reserve space for the untyped suffix. */}
-      <span className="sr-only">{text}</span>
-      <span aria-hidden="true">
-        <span className={count >= 0 ? "insight-caret" : undefined}>
-          {text.slice(0, Math.max(0, count))}
-        </span>
-        <span className="invisible">{text.slice(Math.max(0, count))}</span>
-      </span>
-    </>
-  );
-}
-
-function FindingSummary({
-  item,
-  lines = summaryLines(item),
-  visible = Infinity,
-}: {
-  item: Finding;
-  lines?: ReturnType<typeof summaryLines>;
-  visible?: number;
-}) {
   const { base, now } = item.evidence;
   return (
     <div className="mt-2 space-y-3">
       {/* Show both windows and any shared intraday cutoff before the comparison. */}
-      <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-slate-500">
+      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-slate-500">
         <CalendarDays size={14} aria-hidden="true" />
         <span>
           <span className="sr-only">Previous period </span>
@@ -250,37 +225,27 @@ function FindingSummary({
         </span>
         {now.through && <span>Both through {now.through}</span>}
       </div>
-      {lines.map(({ label, text }, index) => {
-        // Convert the shared character count into a position within this line.
-        const offset = lines
-          .slice(0, index)
-          .reduce((sum, line) => sum + line.text.length, 0);
-        const count = visible - offset;
-        // The final line belongs to the team responsible for the suggested action.
-        if (index === 2)
-          return (
-            <div
-              key={label}
-              className={`insight-action flex items-start gap-3 rounded-xl px-4 py-3 ${count < 0 ? "invisible" : ""}`}
-            >
-              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-indigo-100 text-indigo-700">
-                <Lightbulb size={18} aria-hidden="true" />
-              </span>
-              <p>
-                <strong className="block text-indigo-800">{label}</strong>
-                <TypedText text={text} count={count} />
-              </p>
-            </div>
-          );
-        return (
-          <p key={label} className={count < 0 ? "invisible" : undefined}>
-            <strong className="mr-2 font-semibold text-slate-900">
-              {label}
-            </strong>{" "}
-            <TypedText text={text} count={count} />
-          </p>
-        );
-      })}
+      {!compact && (
+        <p>
+          <HighlightNumbers text={describeChange(item.evidence)} />
+        </p>
+      )}
+      <p>
+        <HighlightNumbers text={explainFinding(item)} />
+      </p>
+      <div className="flex items-start gap-2.5 rounded-xl bg-indigo-50/60 px-3.5 py-3">
+        <Lightbulb
+          className="mt-0.5 shrink-0 text-indigo-600"
+          size={18}
+          aria-hidden="true"
+        />
+        <p>
+          <strong className="block text-sm font-semibold text-indigo-800">
+            Next step for {item.owner}
+          </strong>
+          <HighlightNumbers text={action + "."} />
+        </p>
+      </div>
     </div>
   );
 }
@@ -291,17 +256,9 @@ function LeadAnswer({ lead }: { lead: Finding }) {
   const title = lead.title.startsWith(scope + " · ")
     ? lead.title.slice(scope.length + 3)
     : lead.title;
-  const lines = summaryLines(lead);
-  // One timer advances through the headline and then each paragraph in sequence.
-  const length = lines.reduce(
-    (sum, line) => sum + line.text.length,
-    title.length,
-  );
-  const count = useTypewriter(length);
   return (
     <>
-      {/* Keep the type, domain and scope visible while the headline appears. */}
-      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-slate-500">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px] font-medium text-slate-500">
         <strong
           className={
             lead.critical ||
@@ -315,25 +272,18 @@ function LeadAnswer({ lead }: { lead: Finding }) {
           {lead.type}
         </strong>
         <span aria-hidden="true" className="text-slate-300">
-          /
+          ·
         </span>
         <span>{domain}</span>
         <span aria-hidden="true" className="text-slate-300">
-          /
+          ·
         </span>
         <span>{scope}</span>
       </div>
-      <h3 className="text-[clamp(1.5rem,2vw,2rem)] leading-tight font-semibold tracking-[-.035em] text-slate-950">
-        <TypedText text={title} count={count} />
+      <h3 className="text-[clamp(1.25rem,1.8vw,1.625rem)] leading-tight font-semibold tracking-[-.035em] text-slate-950">
+        {title}
       </h3>
-      {/* Reserve the summary's layout until the headline has finished typing. */}
-      <div className={count < title.length ? "invisible" : undefined}>
-        <FindingSummary
-          item={lead}
-          lines={lines}
-          visible={count - title.length}
-        />
-      </div>
+      <FindingSummary item={lead} compact />
     </>
   );
 }
@@ -386,7 +336,13 @@ export function FindingDetails({
   return (
     <div className="space-y-2 py-2 text-base leading-6 text-slate-700">
       {/* The main card already shows the summary. Standalone details include it here. */}
-      {showSummary && <FindingSummary item={f} />}
+      {showSummary ? (
+        <FindingSummary item={f} />
+      ) : (
+        <p>
+          <HighlightNumbers text={describeChange(f.evidence)} />
+        </p>
+      )}
       <EvidenceLine item={f.evidence} />
       {/* Account contributions and related metrics have separate evidence lists. */}
       {!!f.contributors?.length && (
@@ -429,11 +385,14 @@ function MonitoringFooter({ data }: { data: Briefing }) {
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {data.checked && (
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
-            <Clock3 size={14} aria-hidden="true" /> Checked
+            <Clock3 size={14} aria-hidden="true" />
+            {data.analyzed && stamp(data.checked) === stamp(data.analyzed)
+              ? "Checked and analyzed"
+              : "Checked"}
             <time dateTime={data.checked}>{stamp(data.checked)} PHT</time>
           </span>
         )}
-        {data.analyzed && (
+        {data.analyzed && stamp(data.checked) !== stamp(data.analyzed) && (
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             <ScanLine size={14} aria-hidden="true" /> AI analysis
             <time dateTime={data.analyzed}>{stamp(data.analyzed)} PHT</time>
@@ -467,7 +426,7 @@ export default function LiveInsights({
   const tone =
     error || ["Check failed", "Analysis interrupted"].includes(status)
       ? "problem"
-      : ["Partial coverage", "Monitoring delayed"].includes(status)
+      : status === "Monitoring delayed" || status === "AI budget paused"
         ? "limited"
         : status === "Monitoring"
           ? "ready"
@@ -480,28 +439,34 @@ export default function LiveInsights({
   return (
     <section className="panel insights" aria-labelledby="ai-insights-title">
       {/* Worker status and controls remain available across loading and result states. */}
-      <header className="insight-header flex items-center justify-between gap-2">
-        <InsightWaves />
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h2
-            id="ai-insights-title"
-            className="flex items-center gap-2.5 text-xl font-semibold tracking-tight"
-          >
-            <span className="insight-mark">
-              <Sparkles
-                className="insight-sparkle"
-                size={20}
-                fill="currentColor"
-              />
-            </span>
-            AI Insights
-          </h2>
-          <span role="status" className="insight-status" data-tone={tone}>
-            {status}
+      <header className="insight-header flex flex-wrap items-center gap-2 sm:gap-3">
+        <h2
+          id="ai-insights-title"
+          className="flex items-center gap-2.5 text-lg sm:text-xl font-semibold tracking-tight"
+        >
+          <span className="insight-mark">
+            <Sparkles size={20} fill="currentColor" />
           </span>
+          AI Insights
+        </h2>
+        <div className="flex flex-wrap items-center gap-2 empty:hidden max-sm:order-last max-sm:basis-full">
+          {!loading && lead?.evidence.metric.days === 7 && (
+            <span
+              className="insight-status"
+              title="Latest 7 days compared with the previous 7 days"
+            >
+              <CalendarDays size={14} aria-hidden="true" />
+              Weekly
+            </span>
+          )}
+          {status !== "Partial coverage" && (
+            <span role="status" className="insight-status" data-tone={tone}>
+              {status}
+            </span>
+          )}
         </div>
         {/* Refresh repeats the review for either analysis mode. Discussion uses the report loaded by the parent. */}
-        <div className="insight-actions flex shrink-0 gap-2">
+        <div className="insight-actions flex shrink-0 gap-2 ml-auto">
           <button
             className="control compact disabled:cursor-not-allowed disabled:opacity-65"
             aria-label="Refresh AI insights"
@@ -549,7 +514,7 @@ export default function LiveInsights({
         </p>
       )}
       {!loading && (
-        <div className="mt-5 text-base leading-relaxed text-slate-600">
+        <div className="mt-5 text-[15px] leading-6 text-slate-600">
           {/* The narrative and comparison panel share the same highest-ranked finding. */}
           <div className={lead ? "insight-layout" : undefined}>
             <div className="min-w-0">
@@ -570,19 +535,24 @@ export default function LiveInsights({
                     <h3 className="mb-1.5 text-[clamp(1.375rem,1.8vw,1.75rem)] leading-tight font-semibold tracking-[-.035em] text-slate-900">
                       {error || !data?.checked
                         ? "No verified briefing is available yet."
-                        : stable
-                          ? `No alerts across ${data?.eligible} ${data?.eligible === 1 ? "comparison" : "comparisons"}`
-                          : "No validated findings are available yet."}
+                        : status === "AI budget paused"
+                          ? "AI review paused at the token limit."
+                          : stable
+                            ? `No alerts across ${data?.eligible} ${data?.eligible === 1 ? "comparison" : "comparisons"}`
+                            : "No validated findings are available yet."}
                     </h3>
                     {error ? (
                       <p>Updates will resume automatically when connected.</p>
-                    ) : !stable && !coverage ? (
+                    ) : status !== "AI budget paused" && !stable && !coverage ? (
                       <p>
                         Waiting for enough comparable data to publish a
                         briefing.
                       </p>
                     ) : null}
                   </>
+                )}
+                {status === "AI budget paused" && (
+                  <p>Monitoring continues. Eligible data will be reviewed again after the budget resets.</p>
                 )}
                 {coverage && !lead && <p id="insight-warnings">{coverage}</p>}
               </div>
@@ -592,7 +562,7 @@ export default function LiveInsights({
                   className="group mt-3"
                   open={lead.critical || undefined}
                 >
-                  <summary className="inline-flex cursor-pointer items-center gap-1 text-[15px] font-semibold text-indigo-700">
+                  <summary className="inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-indigo-700">
                     <span className="group-open:hidden">View details</span>
                     <span className="hidden group-open:inline">
                       Hide details
@@ -627,9 +597,11 @@ export default function LiveInsights({
               key={item.issue}
               open={item.critical || undefined}
             >
-              <summary className="cursor-pointer text-base font-medium text-slate-800">
-                {item.type} · {item.title} · {item.evidence.now.start} –{" "}
-                {item.evidence.now.end}
+              <summary className="cursor-pointer text-sm font-medium text-slate-800">
+                {item.type} · {item.title}{" "}
+                <span className="whitespace-nowrap font-normal text-slate-500 max-sm:block max-sm:pl-4">
+                  {period(item.evidence.now)}
+                </span>
               </summary>
               <FindingDetails item={item} />
             </details>

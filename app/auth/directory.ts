@@ -8,6 +8,7 @@ const emailColumns = [
 type Employee = Record<(typeof emailColumns)[number], string | null> & {
   employee_code: string | null;
   employee_name: string | null;
+  avatar_url: string | null;
   role: { role_name: string | null } | null;
   position: { position_name: string | null } | null;
   status: { status_name: string | null } | null;
@@ -45,6 +46,7 @@ export function resolveExecutive(rows: Employee[], verifiedEmail: string) {
   return {
     profile: { name: employee.employee_name?.trim() || position, position },
     code: employee.employee_code.trim(),
+    avatarUrl: employee.avatar_url,
   };
 }
 
@@ -59,7 +61,7 @@ export async function lookupExecutive(
   const { data, error } = await directory
     .from("employees")
     .select(
-      "employee_email,company_email,personal_email,employee_name,employee_code,role:role_id(role_name),position:position_id(position_name),status:status_id(status_name)",
+      "employee_email,company_email,personal_email,employee_name,employee_code,avatar_url,role:role_id(role_name),position:position_id(position_name),status:status_id(status_name)",
     )
     .or(emailColumns.map((column) => `${column}.imatch.${pattern}`).join(","))
     .limit(2)

@@ -2,6 +2,7 @@
 
 /* Shared typography and traffic light colors used by the dashboard and chart legends. */
 @theme {
+  --color-kpi: #326b9f;
   --font-sans: "Inter Variable", Arial, sans-serif;
   --color-okay: #16b589;
   --color-shaky: #ffb23e;
@@ -183,39 +184,63 @@
 [aria-label="Traffic light legend"] i {
   margin: 0 6px 1px 0;
 }
+@property --insight-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 30deg;
+}
+
+.insight-frame {
+  position: relative;
+  isolation: isolate;
+  margin-top: 20px;
+  border-radius: 16px;
+  background: #c6d2ffcc;
+  padding: 2px;
+}
+
+.insight-frame::before,
+.insight-frame::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--insight-angle),
+    transparent 0deg,
+    #8b5cf6 64deg,
+    #60a5fa 84deg,
+    transparent 112deg 180deg,
+    #06b6d4 244deg,
+    #818cf8 264deg,
+    transparent 292deg
+  );
+}
+
+.insight-frame::before {
+  filter: blur(9px);
+  opacity: 0.55;
+}
+
 /* The card owns the spacing used by both its content and its full-width header. */
 .insights {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  margin-top: 20px;
   --insight-x: 24px;
   padding: 0 var(--insight-x) 16px;
-  border-color: #d9dcfc;
+  border: 0;
+  border-radius: 14px;
 }
-/* Extend the header through the side padding and clip the decorative waves to it. */
 .insight-header {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  margin-inline: calc(-1 * var(--insight-x));
-  padding: 15px var(--insight-x);
-  border-bottom: 1px solid #e5e6fb;
-}
-.insight-header .waves {
-  top: -46%;
-  width: 70%;
-  height: 190%;
-  mask-image: linear-gradient(90deg, transparent, #000 58%, transparent);
-}
-/* Separate the recommended action from the evidence and numeric comparisons. */
-.insight-action {
-  background: linear-gradient(105deg, #efefff, #f7f8ff);
-  border-left: 3px solid #7665ee;
+  padding-block: 14px;
+  border-bottom: 1px solid #e8edf4;
 }
 .insight-metrics {
-  background: linear-gradient(125deg, #fbfcff, #f4f4ff);
-  box-shadow: 0 3px 10px #4338ca07;
+  min-width: 0;
+  background: #f8f9fc;
 }
 .metric-comparison + .metric-comparison {
   margin-top: 17px;
@@ -230,10 +255,8 @@
   gap: 8px 12px;
 }
 .metric-fill {
-  background: linear-gradient(90deg, #8073ff, #5142d5);
+  background: #635bdb;
 }
-/* The briefing and discussion dialog share the same gradient and animated ribbon. */
-.insight-header,
 .discussion-header {
   background: linear-gradient(110deg, #ffffff 4%, #f7f8ff 48%, #efedff);
 }
@@ -274,7 +297,7 @@
   line-height: 1.25;
   font-weight: 600;
 }
-.insight-status::before {
+.insight-status[role="status"]::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -314,9 +337,9 @@
 /* Keep the data check and model analysis times visually distinct from the response. */
 .insight-footer {
   border-top: 1px solid #e8eaf3;
-  padding-top: 13px;
-  margin-top: 14px;
-  font-size: 0.875rem;
+  padding-top: 12px;
+  margin-top: 16px;
+  font-size: 0.8125rem;
   color: #5c6981;
 }
 .insight-footer time {
@@ -328,6 +351,7 @@
     padding: 0;
   }
   .insight-status {
+    font-size: 12px;
     padding: 3px 7px;
   }
   .insight-mark {
@@ -342,16 +366,6 @@
   place-items: center;
   min-height: 132px;
 }
-/* Offset the caret's width so the typewriter does not shift line breaks. */
-.insight-caret::after {
-  content: "";
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-right: -2px;
-  vertical-align: -0.12em;
-  background: #5547d9;
-}
 /* Stack analysis and metrics by default, then reserve a separate column on wide screens. */
 .insight-layout {
   display: grid;
@@ -360,12 +374,12 @@
 }
 @media (min-width: 960px) {
   .insight-layout {
-    grid-template-columns: minmax(0, 13fr) minmax(330px, 7fr);
-    gap: clamp(24px, 3vw, 60px);
+    grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
+    gap: clamp(24px, 3vw, 48px);
   }
 }
 .insight-copy p {
-  max-width: 100ch;
+  max-width: 90ch;
 }
 @keyframes insight-appear {
   from { opacity: 0; transform: translateY(3px); }
@@ -392,6 +406,12 @@
 
 /* Keep the final layout visible when the user requests reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
+  .insight-frame {
+    animation: insight-orbit 7s linear infinite;
+  }
+  @keyframes insight-orbit {
+    to { --insight-angle: 390deg; }
+  }
   .metric-fill {
     transform-origin: left;
     animation: metric-in 500ms ease-out both;

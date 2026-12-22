@@ -196,12 +196,14 @@ export async function serve(
         pending: number;
         failed: boolean;
         analyzed: string;
-        broken: boolean;
+        failure: string | null;
       }>(`select
  (select count(*)::int from ctnp_ai.jobs where state in ('pending','processing')) pending,
  (select state='failed' from ctnp_ai.runs order by started desc limit 1) failed,
  (select max(finished) from ctnp_ai.jobs where state='completed') analyzed,
- (select state='failed' from ctnp_ai.jobs order by due desc limit 1) broken`)
+ (select case when j.state='failed' then coalesce(j.error,'unknown') end
+  from ctnp_ai.jobs j join ctnp_ai.events e on e.id=j.event_id
+  order by e.detected desc, (j.state='failed') desc, j.error limit 1) failure`)
     ).rows[0];
     // Published rankings and all active findings serve different parts of the dashboard.
     const latest = (
@@ -226,15 +228,17 @@ export async function serve(
           ? "Awaiting first check"
           : !run.fresh
             ? "Monitoring delayed"
-            : state.broken
-              ? "Analysis interrupted"
-              : !run.enabled
-                ? "Monitoring only"
-                : state.pending
-                  ? "Analysis queued"
-                  : run.warnings.length
-                    ? "Partial coverage"
-                    : "Monitoring",
+            : !run.enabled
+              ? "Monitoring only"
+              : state.pending
+                ? "Analysis queued"
+                : state.failure === "budget"
+                  ? "AI budget paused"
+                  : state.failure
+                    ? "Analysis interrupted"
+                    : run.warnings.length
+                      ? "Partial coverage"
+                      : "Monitoring",
       checked: run?.finished ?? null,
       analyzed: state.analyzed ?? null,
       published: latest?.published ?? null,

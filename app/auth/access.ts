@@ -6,6 +6,7 @@ import { serverDatabase } from "../data/client";
 import type { User } from "@supabase/supabase-js";
 import { authClient } from "./session";
 
+import { avatarSources } from "./avatar";
 import { lookupExecutive } from "./directory";
 
 // Only pass a user verified by Supabase Auth. Never read position from user metadata.
@@ -38,5 +39,8 @@ export async function currentExecutive() {
     !matchesProof(proof, sessionProof(sessionId, data.user.id, executive.code))
   )
     return null;
-  return executive.profile;
+  return {
+    ...executive.profile,
+    avatars: avatarSources(executive.avatarUrl, data.user, process.env.SUPABASE_URL!),
+  };
 }

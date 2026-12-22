@@ -1,3 +1,4 @@
+import { discussionSnapshot } from "../../../insights/discussion";
 import { currentExecutive } from "../../auth/access";
 import { serverDatabase } from "../../data/client";
 import { readSources } from "../../data/source";
@@ -35,9 +36,13 @@ export async function GET(request: Request) {
   try {
     // Aggregate the source rows on the server before returning the report.
     const source = await readSources(serverDatabase(), start, end, today);
-    return Response.json(buildReport(source, today, month, period), {
-      headers,
-    });
+    const report = buildReport(source, today, month, period);
+    return Response.json(
+      { ...report, discussion: discussionSnapshot(report, source) },
+      {
+        headers,
+      },
+    );
   } catch {
     return new Response(null, { status: 503, headers });
   }

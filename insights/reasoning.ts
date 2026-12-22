@@ -97,9 +97,11 @@ export async function groq(
   messages: { role: string; content: string }[],
   model: string,
   limit: number,
+  enabled = process.env.INSIGHTS_AI_ENABLED === "true",
 ): Promise<Completion> {
   if (
-    process.env.INSIGHTS_AI_ENABLED !== "true" ||
+    !enabled ||
+    process.env.INSIGHTS_AI_ENABLED === "false" ||
     !process.env.GROQ_API_KEY ||
     !model
   )

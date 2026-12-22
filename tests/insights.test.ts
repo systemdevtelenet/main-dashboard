@@ -324,6 +324,7 @@ test("attendance calculations exclude partial shifts, approved leave and rest da
     qa: [],
     events: [],
     roster: [],
+    history: [],
     schedule: [],
     batches: [],
     sessions: [],
@@ -635,4 +636,117 @@ test("on-demand analysis skips missing data and retries failed calls without ret
   );
   await assert.rejects(review(), /provider/);
   assert.equal((await review()).top[0].evidence.now.value, 76);
+});
+
+test("a small review fits the remaining daily budget after 25,656 tokens", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const settings = config.parse({ debounce: 0, model: "test" });
+  await monitor(db, settings, at(8), async () => ({
+    evidence: [sample("qa", 60, 98)],
+    warnings: [],
+  }));
+  await db.query(
+    "insert into ctnp_ai.requests(id,started,model,event_ids,state,tokens) values($1,$2,'test','[]','completed',25656)",
+    [randomUUID(), at(8)],
+  );
+  const result = await processJobs(db, settings, at(8), provider);
+  assert.ok(result && "published" in result, JSON.stringify(result));
+});
+
+test("budget pauses end at the local reset and monitoring rechecks unchanged evidence", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const old = process.env.INSIGHTS_AI_ENABLED;
+  process.env.INSIGHTS_AI_ENABLED = "true";
+  t.after(() => {
+    if (old === undefined) delete process.env.INSIGHTS_AI_ENABLED;
+    else process.env.INSIGHTS_AI_ENABLED = old;
+  });
+  const settings = { ...c, dailyTokens: 50000 };
+  const read = async () => ({ evidence: [sample("qa", 98, 98)], warnings: [] });
+  await db.query(
+    "insert into ctnp_ai.requests(id,started,model,event_ids,state,tokens) values($1,$2,'test','[]','completed',50000)",
+    [randomUUID(), at(8)],
+  );
+  await monitor(db, settings, at(9), read);
+  await processJobs(db, settings, at(9), async () => assert.fail());
+  const get = async () => (await serve(
+    new Request("https://example.test/briefing"),
+    ["briefing"],
+    async () => "b".repeat(64),
+    () => db,
+  )).json();
+  assert.equal((await get()).status, "AI budget paused");
+  assert.equal(await processJobs(db, settings, at(10), provider), undefined);
+  assert.equal((await monitor(db, settings, at(23), read))?.created, 0);
+  assert.equal((await monitor(db, settings, at(24), read))?.created, 1);
+  assert.equal((await get()).status, "Analysis queued");
+  const result = await processJobs(db, settings, at(24), async () => ({
+    input: 300, outputTokens: 40,
+    output: { primary: "qa/Organization", context: null, action: "quality" },
+  }));
+  assert.ok(result && "published" in result && result.published === 1);
+});
+
+test("a monthly limit blocks an unchanged alert through the next daily reset", async (t) => {
+  const { db, close } = await isolated();
+  t.after(close);
+  const settings = { ...c, monthlyTokens: 50000 };
+  const read = async () => ({ evidence: [sample("qa", 60, 98)], warnings: [] });
+  await db.query(
+    "insert into ctnp_ai.requests(id,started,model,event_ids,state,tokens) values($1,$2,'test','[]','completed',50000)",
+    [randomUUID(), at(8)],
+  );
+  await monitor(db, settings, at(9), read);
+  await processJobs(db, settings, at(9), async () => assert.fail());
+  assert.equal((await monitor(db, settings, at(24), read))?.created, 0);
+  const reset = "2026-12-31T16:00:00.000Z";
+  assert.equal((await monitor(db, settings, reset, read))?.created, 1);
+  const result = await processJobs(db, settings, reset, provider);
+  assert.ok(result && "published" in result && result.published === 1);
+});
+
+test("QA coverage counts distinct active agents assigned to the evaluated account at cutoff", () => {
+  const roster = Array.from({ length: 9 }, (_, i) => ({
+    id: i + 1,
+    position: { position_name: i === 2 ? "Team Lead" : "Customer Service Associate" },
+    status: { status_name: [3, 4].includes(i) ? "Inactive" : "Active" },
+    hire_date: i === 5 ? "2026-12-16" : null,
+  }));
+  const assignments = roster.map(({ id }) => ({
+    employee_id: id,
+    account_id: 1,
+    effective_from: null,
+    effective_to: id === 7 ? "2026-12-14" : null,
+    role: { role_name: id === 8 ? "QA" : "Agent" },
+  }));
+  const input: Input = {
+    accounts: [{ account_id: 1, account_code: "JS", is_active: true }],
+    assignments: [...assignments, assignments[0], { ...assignments[0], account_id: 2 }],
+    roster,
+    history: [{ employee_id: 5, from_status: "Active", to_status: "Inactive", effective_date: "2026-12-15" }],
+    qa: ["2026-12-14", "2026-12-21"].flatMap((evaluation_date) =>
+      [1, 1, 2, 3, 4, 5, 6, 7, 8].map((agent_employee_id) => ({
+        evaluation_date, agent_employee_id, account_id: agent_employee_id === 2 ? 2 : 1, qa_score: 95,
+      })),
+    ),
+    attendance: [], traffic: [], events: [], schedule: [], batches: [],
+    sessions: [], trainee: [], tests: [], enrollments: [], faults: [],
+  };
+  const metrics = configure().filter((m) => m.key === "coverage" && ["Organization", "JS"].includes(m.scope));
+  const { evidence } = measure(input, metrics, "2026-12-22", "13:00", "Asia/Manila");
+  assert.equal(evidence.length, 2);
+  for (const { base, now } of evidence) {
+    // Dec 14 includes employees 1, 2, 5, 7, 9. Dec 21 includes 1, 2, 6, 9.
+    assert.deepEqual([base.n, base.value], [5, 60]);
+    assert.deepEqual([now.n, now.value], [4, 50]);
+  }
+});
+
+test("coverage explains both verified headcounts alongside the percentages", () => {
+  const coverage = sample("coverage", 62.5, 71.01);
+  coverage.base.n = 207;
+  coverage.now.n = 208;
+  assert.match(describeChange(coverage), /71\.01% \(147 of 207\) to 62\.5% \(130 of 208\)/);
 });

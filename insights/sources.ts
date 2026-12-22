@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { pages, clientCodes, readTraffic } from "../app/data/source";
 import {
   dateOf,
+  employmentAt,
   signals,
   average,
   percentage,
@@ -36,7 +37,17 @@ const tables = {
     "employee_work_schedules",
     "id,employee_id,shift_start,shift_end,time_zone,effective_from,effective_to",
   ],
-  roster: ["public", "employees", "id,hire_date,status:status_id(status_name)"],
+  roster: [
+    "public",
+    "employees",
+    "id,hire_date,status:status_id(status_name),position:position_id(position_name)",
+  ],
+  history: [
+    "public",
+    "employee_separation_history",
+    "history_id,employee_id,effective_date,from_status,to_status",
+    "effective_date",
+  ],
   events: [
     "public",
     "operation_system_attrition_events",
@@ -73,8 +84,17 @@ const tables = {
   ],
 } as const;
 type Key = keyof typeof tables;
-export type Input = Record<Key, Row[]> &
-  Pick<Sources, "accounts" | "assignments" | "traffic"> & { faults: string[] };
+type Assignment = Sources["assignments"][number] & {
+  role: { role_name: string } | null;
+};
+export type Input = Record<Exclude<Key, "roster" | "events" | "history">, Row[]> &
+  Pick<Sources, "accounts" | "traffic" | "events" | "history"> & {
+    assignments: Assignment[];
+    roster: (Sources["employees"][number] & {
+      position: { position_name: string } | null;
+    })[];
+    faults: string[];
+  };
 // Re-read the mutable tail on each regular check. Events and hourly reviews
 // invalidate the full history, including backdated corrections.
 // Reuse dated history within this worker process between full reloads.
@@ -98,10 +118,13 @@ export async function collect(
         .order("account_id")
         .range(a, b),
     ),
-    pages<Sources["assignments"][number]>((a, b) =>
+    pages<Assignment>((a, b) =>
       db
         .from("employee_assignments")
-        .select("employee_id,account_id,effective_from,effective_to", exact)
+        .select(
+          "employee_id,account_id,effective_from,effective_to,role:role_id(role_name)",
+          exact,
+        )
         .order("assignment_id")
         .range(a, b),
     ),
@@ -145,10 +168,10 @@ export async function collect(
           throw Error();
         if (date && retainHistory)
           cache.set(key, { at: incremental ? cached.at : Date.now(), rows });
-        input[key] = rows;
+        Object.assign(input, { [key]: rows });
       } catch {
         // Record the failed source and discard its cache to force a fresh read next time.
-        input[key] = [];
+        Object.assign(input, { [key]: [] });
         faults.push(table + " unavailable or inconsistent");
         if (retainHistory) cache.delete(key);
       }
@@ -259,10 +282,34 @@ export function measure(
   );
   const active = d.roster.filter(
     (e) =>
-      (e.status as unknown as { status_name: string })?.status_name ===
-        "Active" &&
+      e.status?.status_name === "Active" &&
       (!e.hire_date || e.hire_date <= today),
   );
+  // Team leads can share the Agent role. QA assigns evaluations to CSAs only.
+  const associates = d.roster.filter(
+    (e) =>
+      e.position?.position_name?.trim().toLowerCase() ===
+      "customer service associate",
+  );
+  const coverageUnavailable =
+    !assignments.length ||
+    !d.roster.length ||
+    d.faults.some((fault) =>
+      /^(employee_separation_history|operation_system_attrition_events) /.test(fault),
+    );
+  const agentsByCutoff = new Map<string, Set<number>>();
+  function activeAgents(end: string) {
+    let ids = agentsByCutoff.get(end);
+    if (!ids) {
+      ids = employmentAt(
+        { employees: associates, history: d.history, events: d.events },
+        end,
+        today,
+      ).active;
+      agentsByCutoff.set(end, ids);
+    }
+    return ids;
+  }
   const evidence: Evidence[] = [];
   // Build one organization view and a separate view for each mapped client.
   for (const scope of [org, ...d.accounts.map((a) => a.account_code)]) {
@@ -357,23 +404,33 @@ export function measure(
         dates,
         invalid,
       );
-      // Coverage uses distinct employees assigned at the end of this window.
-      const roster = new Set(
-        assignments
-          .filter(
-            (a) =>
-              inScope(a.account_id) && a.from <= end && (!a.to || a.to >= end),
-          )
-          .map((a) => a.employee_id),
+      // Attrition uses the full roster. Coverage uses only eligible agent assignments.
+      const roster = new Set<number>();
+      const eligible = activeAgents(end);
+      const assigned = new Set<number>();
+      const pairs = new Set<string>();
+      for (const a of assignments) {
+        if (!inScope(a.account_id) || a.from > end || (a.to && a.to < end))
+          continue;
+        roster.add(a.employee_id);
+        if (
+          a.account_id != null &&
+          a.role?.role_name?.trim().toLowerCase() === "agent" &&
+          eligible.has(a.employee_id)
+        ) {
+          assigned.add(a.employee_id);
+          pairs.add(a.employee_id + "/" + a.account_id);
+        }
+      }
+      const covered = q.filter((r) =>
+        pairs.has(r.agent_employee_id + "/" + r.account_id),
       );
+      const evaluated = new Set(covered.map((r) => Number(r.agent_employee_id)));
       put(
         "coverage",
-        percentage(
-          [...agents].filter((id) => roster.has(Number(id))).length,
-          roster.size,
-        ),
-        roster.size,
-        dates,
+        percentage(evaluated.size, assigned.size),
+        assigned.size,
+        covered.map((r) => r.evaluation_date),
         !agents.size || q.some((r) => !r.agent_employee_id)
           ? "Incomplete agent mapping"
           : undefined,
@@ -661,7 +718,7 @@ export function measure(
         base = get(shift(end, live ? -7 : -m.days));
       if (!now || !base) throw Error("unregistered calculation");
       if (
-        (m.key === "coverage" && !assignments.length) ||
+        (m.key === "coverage" && coverageUnavailable) ||
         (["active", "employees", "attrition"].includes(m.key) &&
           !d.roster.length)
       )

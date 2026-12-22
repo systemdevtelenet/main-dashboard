@@ -128,7 +128,7 @@ export const registry = [
     "Evaluation coverage",
     "Quality",
     qa,
-    "Distinct evaluated agents / assigned roster at cutoff",
+    "Distinct agents scored in an assigned account / active Customer Service Associates with an Agent assignment at cutoff",
     "higher",
     8,
     20,

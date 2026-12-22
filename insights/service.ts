@@ -274,9 +274,14 @@ export async function monitor(
             evidence: Signal;
             state: string;
             detected: Date;
+            budgetRetry: boolean;
           }>(
-            `select * from (select distinct on(issue) id,issue,evidence,state,detected from ctnp_ai.events order by issue,detected desc) latest where state in ('pending','processing','failed','withheld','superseded') or issue=$1`,
-            [overviewIssue],
+            `select latest.*, j.error='budget' and j.due <= $2 as "budgetRetry"
+             from (select distinct on(issue) id,issue,evidence,state,detected
+                   from ctnp_ai.events order by issue,detected desc) latest
+             left join ctnp_ai.jobs j on j.event_id=latest.id
+             where latest.state in ('pending','processing','failed','withheld','superseded') or issue=$1`,
+            [overviewIssue, at],
           )
         ).rows.map((r) => [r.issue, r]),
       );
@@ -370,6 +375,7 @@ export async function monitor(
         if (
           queued &&
           ["failed", "withheld"].includes(queued.state) &&
+          !queued.budgetRetry &&
           !run.tags.includes("manual") &&
           queued.evidence.evidence.now.end === e.now.end &&
           Math.abs(queued.evidence.evidence.now.value! - e.now.value!) <
@@ -424,8 +430,8 @@ export async function monitor(
           previous.get(overviewIssue)?.state === "ARCHIVED") &&
         overviewKey(overview) === overviewKey(lastOverview.evidence);
       const retry =
-        run.tags.includes("manual") &&
         lastOverview &&
+        (run.tags.includes("manual") || lastOverview.budgetRetry) &&
         ["failed", "withheld"].includes(lastOverview.state);
       // Withdraw obsolete work and remove the old overview from the briefing before replacing it.
       if (!same || retry) {
@@ -655,19 +661,21 @@ export async function processJobs(
   if (!claimed) return;
   const { batch, lease, ids } = claimed;
   let failure = "provider";
+  let reset: "day" | "month" | null = null;
   try {
     // Charge each provider call separately, including any permitted follow-up for more context.
     const results = await reason(
       batch,
       async (messages, strong) => {
         const model = (strong && c.strongModel) || c.model;
-        const reserve = c.input + c.output,
-          id = randomUUID();
-        // Bound serialized input by byte length before reserving the configured token ceilings.
-        if (Buffer.byteLength(stringify(messages)) > c.input) {
+        // Estimate input conservatively from this call, including any follow-up messages.
+        const inputBytes = Buffer.byteLength(stringify(messages));
+        if (inputBytes > c.input) {
           failure = "context_limit";
           throw Error("context_limit");
         }
+        const reserve = inputBytes + c.output;
+        const id = randomUUID();
         // Check both budget periods and reserve capacity under the same transaction lock.
         await db.transaction(async (tx) => {
           await lock(tx);
@@ -682,6 +690,7 @@ export async function processJobs(
             totals.daily + reserve > c.dailyTokens ||
             totals.monthly + reserve > c.monthlyTokens
           ) {
+            reset = totals.monthly + reserve > c.monthlyTokens ? "month" : "day";
             failure = "budget";
             throw Error("budget");
           }
@@ -757,12 +766,16 @@ export async function processJobs(
       return { lease, published };
     });
   } catch {
-    // Retry with an increasing delay until the configured attempt limit is reached.
+    // End this attempt on a budget block. Monitoring rebuilds fresh evidence after reset.
     await db.transaction(async (tx) => {
       for (const id of ids) {
         const updated = await tx.query<{ state: string }>(
-          `update ctnp_ai.jobs set error=$3,state=case when attempts>=$4 then 'failed' else 'pending' end,due=$5::timestamptz+interval '1 minute'*power(2,attempts-1) where event_id=$1 and lease=$2 and state='processing' returning state`,
-          [id, lease, failure, c.attempts, at],
+          `update ctnp_ai.jobs set error=$3,state=case when $6::text is not null or attempts>=$4 then 'failed' else 'pending' end,
+           due=case when $6::text is null then $5::timestamptz+interval '1 minute'*power(2,attempts-1)
+             else (date_trunc($6, $5::timestamptz at time zone $7)
+               + case when $6='month' then interval '1 month' else interval '1 day' end) at time zone $7 end
+           where event_id=$1 and lease=$2 and state='processing' returning state`,
+          [id, lease, failure, c.attempts, at, reset, c.zone],
         );
         if (updated.rows.length)
           await tx.query("update ctnp_ai.events set state=$2 where id=$1", [

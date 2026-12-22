@@ -130,3 +130,23 @@ test("dashboard approval cannot be reused for another session, user, or employee
     assert.equal(matchesProof(other, proof), false);
   }
 });
+
+import { avatarSources } from "../app/auth/avatar.ts";
+
+test("avatar uses the employee photo before distinct signed-in profile photos", () => {
+  const photo = "https://cdn.example.test/profile.jpg";
+  const { avatarUrl } = resolveExecutive([{ ...employee, avatar_url: photo }], email);
+  const user = {
+    id: "test-user",
+    user_metadata: { avatar_url: photo, picture: "javascript:alert(1)" },
+    identities: [{ identity_data: { picture: "https://example.test/photo" } }],
+  };
+  const origin = "https://db.example.test";
+  const expected = [
+    photo,
+    "https://example.test/photo",
+    origin + "/storage/v1/object/public/avatar/test-user.jpg",
+  ];
+  assert.deepEqual(avatarSources(avatarUrl, user, origin), expected);
+  assert.deepEqual(avatarSources(null, user, origin), expected);
+});

@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, ChartNoAxesColumn } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { Finding } from "../insights/engine";
 import { sampleUnit } from "../insights/presentation";
 import type { Evidence } from "../insights/metrics";
@@ -32,10 +32,10 @@ function MetricComparison({ item }: { item: Evidence }) {
   return (
     <section className="metric-comparison">
       {/* Pair the metric name with its change in percentage points or native units. */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold leading-snug text-slate-800">{label}</h4>
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-semibold ${tone}`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}
         >
           {delta ? (
             <>
@@ -65,12 +65,12 @@ function MetricComparison({ item }: { item: Evidence }) {
             <dd className="contents">
               <span
                 aria-hidden="true"
-                className="h-2 overflow-hidden rounded-full bg-slate-200/70"
+                className="h-1.5 overflow-hidden rounded-full bg-slate-200/70"
               >
                 <span
                   className={
                     i
-                      ? "block h-full rounded-full bg-slate-400"
+                      ? "block h-full rounded-full bg-slate-300"
                       : "metric-fill block h-full rounded-full"
                   }
                   style={{ width: (value / max) * 100 + "%" }}
@@ -80,7 +80,7 @@ function MetricComparison({ item }: { item: Evidence }) {
                 className={
                   i
                     ? "text-right text-sm font-medium text-slate-600"
-                    : "text-right text-2xl font-semibold leading-none tracking-tight text-slate-950"
+                    : "text-right text-xl font-semibold leading-none tracking-tight text-slate-950"
                 }
               >
                 {value}
@@ -109,16 +109,9 @@ export default function InsightMetrics({ lead }: { lead: Finding }) {
   return (
     <aside
       aria-label="Key metrics"
-      className="insight-metrics rounded-2xl border border-indigo-100 p-4 tabular-nums sm:p-5"
+      className="insight-metrics rounded-xl p-4 text-sm tabular-nums sm:p-5"
     >
-      <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900">
-        <ChartNoAxesColumn
-          size={18}
-          className="text-indigo-600"
-          aria-hidden="true"
-        />{" "}
-        Key metrics
-      </h3>
+      <h3 className="sr-only">Key metrics</h3>
       <MetricComparison item={primary} />
       {/* Fall back to sample sizes when no related comparison matches both periods. */}
       {context ? (

@@ -31,12 +31,36 @@ import { useReport } from "./data/use-report";
 import LiveInsights, { useBriefing } from "./live-insights";
 import AiDiscussion from "./ai-discussion";
 
+function AccountAvatar({ sources }: { sources: string[] }) {
+  const [index, setIndex] = useState(0);
+  const src = sources[index];
+  return (
+    <span className="grid size-[35px] shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#75bc67] bg-[#e6f0e9] text-[#446b53] max-[720px]:size-[30px]">
+      {src ? (
+        <Image
+          key={src}
+          src={src}
+          alt=""
+          width={35}
+          height={35}
+          unoptimized
+          referrerPolicy="no-referrer"
+          className="size-full object-cover"
+          onError={() => setIndex(index + 1)}
+        />
+      ) : (
+        <UserRound size={20} />
+      )}
+    </span>
+  );
+}
+
 export default function DashboardClient({
   today,
   user,
 }: {
   today: string;
-  user: { name: string; position: string };
+  user: { name: string; position: string; avatars: string[] };
 }) {
   // Keep separate month and year anchors so switching intervals preserves the last monthly selection.
   const [period, setPeriod] = useState<Period>("Monthly");
@@ -153,23 +177,23 @@ export default function DashboardClient({
   return (
     <div className="min-h-screen">
       {/* Global navigation and the signed-in executive's account menu. */}
-      <header className="flex h-[72px] items-center justify-between gap-6 bg-[#fffdff] px-7 font-[Arial,Helvetica,sans-serif] text-[#111] max-[1000px]:h-[61px] max-[1000px]:px-[18px] max-[720px]:gap-3">
+      <header className="flex h-[72px] items-center justify-between gap-6 bg-kpi px-7 font-[Arial,Helvetica,sans-serif] text-white max-[1000px]:h-[61px] max-[1000px]:px-[18px] max-[720px]:gap-3">
         <a
           href="#"
-          className="flex shrink-0 items-center gap-[13px] text-inherit no-underline max-[720px]:gap-[9px]"
+          className="flex shrink-0 items-center gap-[13px] text-inherit focus-visible:outline-white no-underline max-[720px]:gap-[9px]"
           aria-label="Telenet Central Admin"
         >
           <Image
-            src="/telenet-logo.gif"
+            src="/logo.png"
             alt="Telenet"
-            width={590}
-            height={309}
+            width={300}
+            height={138}
             unoptimized
             priority
             className="block h-auto w-[94px] shrink-0 max-[720px]:w-[78px]"
           />
-          <span className="ml-1 h-10 w-px bg-[#a5b0c0] max-[720px]:h-[30px]" />
-          <span className="text-xs text-[#506685] max-[720px]:text-[10px]">
+          <span className="ml-1 h-10 w-px bg-white/50 max-[720px]:h-[30px]" />
+          <span className="text-xs text-white max-[720px]:text-[10px]">
             Central Admin
           </span>
         </a>
@@ -187,21 +211,19 @@ export default function DashboardClient({
             }
           }}
         >
-          <summary className="flex cursor-pointer list-none items-center gap-[9px] max-[720px]:gap-[6px] [&::-webkit-details-marker]:hidden">
-            <span className="grid size-[35px] shrink-0 place-items-center rounded-full border-2 border-[#75bc67] bg-[#e6f0e9] text-[#446b53] max-[720px]:size-[30px]">
-              <UserRound size={20} />
-            </span>
+          <summary className="flex cursor-pointer list-none items-center gap-[9px] focus-visible:outline-white max-[720px]:gap-[6px] [&::-webkit-details-marker]:hidden">
+            <AccountAvatar key={JSON.stringify(user.avatars)} sources={user.avatars} />
             <span className="min-w-0">
               <strong className="block truncate text-xs max-[720px]:text-[10px]">
                 {user.name}
               </strong>
-              <small className="mt-px block truncate text-[9px] text-[#919191] max-[720px]:text-[8px]">
+              <small className="mt-px block truncate text-[9px] text-white/90 max-[720px]:text-[8px]">
                 {user.position}
               </small>
             </span>
             <ChevronDown
               size={13}
-              className="ml-[10px] shrink-0 text-[#777] group-open:rotate-180 max-[720px]:hidden"
+              className="ml-[10px] shrink-0 text-white group-open:rotate-180 max-[720px]:hidden"
             />
           </summary>
           <form
@@ -331,7 +353,7 @@ export default function DashboardClient({
                 const Icon = item.icon;
                 return (
                   <article
-                    className="relative min-h-[72px] overflow-hidden rounded-[10px] bg-[#326b9f] px-[10px] pt-3 pb-[7px] text-white min-[1400px]:min-h-[90px] min-[1400px]:p-[15px] max-[720px]:min-h-20 max-[720px]:p-3 max-[720px]:last:col-span-2"
+                    className="relative min-h-[72px] overflow-hidden rounded-[10px] bg-kpi px-[10px] pt-3 pb-[7px] text-white min-[1400px]:min-h-[90px] min-[1400px]:p-[15px] max-[720px]:min-h-20 max-[720px]:p-3 max-[720px]:last:col-span-2"
                     key={item.label}
                   >
                     <div className="relative z-[1]">
@@ -356,13 +378,15 @@ export default function DashboardClient({
           )}
         </section>
         {/* The briefing can load before the report. Discussion needs the report to answer questions. */}
-        <LiveInsights
-          feed={feed}
-          discussionOpen={discussionOpen}
-          onDiscuss={
-            report ? () => setDiscussionOpen((open) => !open) : undefined
-          }
-        />
+        <div className="insight-frame">
+          <LiveInsights
+            feed={feed}
+            discussionOpen={discussionOpen}
+            onDiscuss={
+              report ? () => setDiscussionOpen((open) => !open) : undefined
+            }
+          />
+        </div>
         {report && (
           <>
             {/* Reset the conversation when the reporting period changes. */}

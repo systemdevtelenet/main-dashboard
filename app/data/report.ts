@@ -166,7 +166,11 @@ function intervals(period: Period, month: string) {
 }
 
 // Estimate historical membership using dated records and retain employees whose hire date is unknown.
-function rosterAt(src: Sources, end: string, today: string) {
+export function employmentAt(
+  src: Pick<Sources, "employees" | "events" | "history">,
+  end: string,
+  today: string,
+) {
   const employees = src.employees.filter(
     (e) => !e.hire_date || e.hire_date <= end,
   );
@@ -221,6 +225,11 @@ function rosterAt(src: Sources, end: string, today: string) {
       .filter((e) => statuses.get(e.id)?.trim().toLowerCase() === "active")
       .map((e) => e.id),
   );
+  return { employees, active };
+}
+
+function rosterAt(src: Sources, end: string, today: string) {
+  const { employees, active } = employmentAt(src, end, today);
   // Count a trainee once even when multiple enrollments overlap the cutoff.
   const trainees = new Set(
     src.training

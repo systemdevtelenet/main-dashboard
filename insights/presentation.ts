@@ -66,13 +66,18 @@ export function describeChange(e: Evidence) {
   const unit = m.unit === "%" ? "%" : " " + m.unit;
   const difference = Number(Math.abs(now.value! - base.value!).toFixed(3));
   const label = metricName(e);
+  const counts = (reading: Reading) => {
+    if (m.key !== "coverage") return "";
+    const count = agentCount(reading);
+    return count === undefined ? "" : ` (${count} of ${reading.n})`;
+  };
   if (!difference)
     return `${label} held at ${now.value}${unit} in both periods.`;
   const amount =
     m.unit === "%"
       ? `${difference} percentage point${difference === 1 ? "" : "s"}`
       : difference + unit;
-  return `${label} ${now.value! > base.value! ? "rose" : "fell"} from ${base.value}${unit} to ${now.value}${unit}, a change of ${amount}.`;
+  return `${label} ${now.value! > base.value! ? "rose" : "fell"} from ${base.value}${unit}${counts(base)} to ${now.value}${unit}${counts(now)}, a change of ${amount}.`;
 }
 
 // Only show a count when exactly one integer produces the stored percentage.
